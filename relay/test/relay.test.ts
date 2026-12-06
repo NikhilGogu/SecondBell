@@ -139,6 +139,8 @@ describe("requests", () => {
     ["text/plain", "text/plain"],
     ["a form", "application/x-www-form-urlencoded"],
     ["JSON declared as Latin-1", "application/json; charset=latin1"],
+    ["a charset with only an opening quote", 'application/json; charset="utf-8'],
+    ["a charset with only a closing quote", 'application/json; charset=utf-8"'],
     ["no media type", ""],
   ])("rejects %s with 400 before reserving", async (_, contentType) => {
     const relay = relayWith();
@@ -146,9 +148,12 @@ describe("requests", () => {
     expect(relay.quota.reserve).not.toHaveBeenCalled();
   });
 
-  it("accepts JSON declared as UTF-8", async () => {
+  it.each([
+    ["UTF-8", "application/json; charset=UTF-8"],
+    ["quoted UTF-8", 'application/json; charset="utf-8"'],
+  ])("accepts JSON declared as %s", async (_, contentType) => {
     const relay = relayWith();
-    expect(await statusOf(relay.send(rawRequest(JSON.stringify(REQUEST), "application/json; charset=UTF-8")))).toBe(200);
+    expect(await statusOf(relay.send(rawRequest(JSON.stringify(REQUEST), contentType)))).toBe(200);
   });
 
   it("rejects bytes that are not UTF-8 with 400 before reserving", async () => {

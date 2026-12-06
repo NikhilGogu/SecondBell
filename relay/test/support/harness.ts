@@ -31,6 +31,14 @@ export function desk(cardId: string, intents: unknown[] = [BUY_ONE]) {
   return { v: 1, cardId, intents };
 }
 
+/** A body that delivers its first chunk and then fails, as a connection lost mid-reply does. */
+export function cutOff(firstChunk: string, error: Error = new TypeError("Network connection lost.")): ReadableStream<Uint8Array> {
+  return new ReadableStream({
+    start: (controller) => controller.enqueue(new TextEncoder().encode(firstChunk)),
+    pull: (controller) => controller.error(error),
+  });
+}
+
 interface RequestOptions {
   ip?: string;
   url?: string;

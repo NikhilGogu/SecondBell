@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { bedrockProvider, MAX_OUTPUT_TOKENS, MAX_REPLY_BYTES } from "../src/bedrock";
 import { CARDS } from "../src/cards";
 import { UnusableAnswer } from "../src/provider";
-import { desk } from "./support/harness";
+import { cutOff, desk } from "./support/harness";
 
 const [CARD] = CARDS.keys();
 const SETTINGS = {
@@ -75,6 +75,11 @@ describe("bedrockProvider", () => {
     const failure = generateFrom(() => new Response("AccessDeniedException", { status: 403 }));
     await expect(failure).rejects.toBeInstanceOf(UnusableAnswer);
     await expect(failure).rejects.toMatchObject({ problem: "status", status: 403 });
+  });
+
+  it("fails a reply cut off after its headers as the transport did, not as an unusable answer", async () => {
+    const lost = new TypeError("Network connection lost.");
+    await expect(generateFrom(() => new Response(cutOff('{"content":[', lost)))).rejects.toBe(lost);
   });
 
   it.each<[string, () => Response]>([

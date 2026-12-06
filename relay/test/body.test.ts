@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readBoundedText } from "../src/body";
+import { cutOff } from "./support/harness";
 
 function streamOf(...chunks: Uint8Array[]): ReadableStream<Uint8Array> {
   return new ReadableStream({
@@ -32,12 +33,8 @@ describe("readBoundedText", () => {
     expect(await readBoundedText(new Response(new Uint8Array([0xef, 0xbb, 0xbf, 0x7b, 0x7d])), 16)).toBe("﻿{}");
   });
 
-  it("refuses a body that fails to arrive", async () => {
-    const broken = new ReadableStream<Uint8Array>({
-      start(controller) {
-        controller.error(new Error("connection reset"));
-      },
-    });
-    expect(await readBoundedText(new Response(broken), 16)).toBeUndefined();
+  it("rejects with the stream's own error when the body is cut off, leaving its meaning to the caller", async () => {
+    const lost = new TypeError("Network connection lost.");
+    await expect(readBoundedText(new Response(cutOff('{"content":', lost)), 64)).rejects.toBe(lost);
   });
 });

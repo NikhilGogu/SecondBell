@@ -3,7 +3,7 @@ import { CARDS } from "../src/cards";
 import type { Env } from "../src/config";
 import worker from "../src/index";
 import { QuotaLedger } from "../src/quota";
-import { desk, deskRequest, rpcGate, testEnv } from "./support/harness";
+import { cutOff, desk, deskRequest, rpcGate, testEnv } from "./support/harness";
 import { sqliteState } from "./support/sqlite-state";
 
 const [CARD] = CARDS.keys();
@@ -22,7 +22,7 @@ function deployedEnv(overrides: Partial<Env>) {
   const env = testEnv(overrides);
   const gate = rpcGate(new QuotaLedger(sqliteState(), env));
   const quota = { idFromName: vi.fn((name: string) => name), get: vi.fn(() => gate) };
-  return { env: { ...env, QUOTA: quota as unknown as Env["QUOTA"] }, quota };
+  return { env: { ...env, QUOTA: quota as unknown as Env["QUOTA"] }, quota, gate };
 }
 
 let network: ReturnType<typeof vi.spyOn<typeof globalThis, "fetch">>;
@@ -76,5 +76,16 @@ describe("Worker", () => {
     expect(await response.json()).toEqual(proposed);
     expect(network).toHaveBeenCalledOnce();
     expect(String(network.mock.calls[0][0])).toMatch(/^https:\/\/bedrock-runtime\.eu-west-2\.amazonaws\.com\/model\//);
+  });
+
+  it("keeps the slot when Bedrock's reply is cut off after its headers, since the call may not be over", async () => {
+    network.mockImplementation(async () => new Response(cutOff('{"content":[')));
+    const { env, gate } = deployedEnv({ ...BEDROCK, MAX_IN_FLIGHT: "1" });
+
+    expect((await worker.fetch(deskRequest(REQUEST), env)).status).toBe(502);
+    expect(console.error).toHaveBeenCalledWith("provider_unreachable");
+    expect(gate.release).not.toHaveBeenCalled();
+    expect((await worker.fetch(deskRequest(REQUEST), env)).status).toBe(429);
+    expect(network).toHaveBeenCalledOnce();
   });
 });

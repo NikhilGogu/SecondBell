@@ -89,7 +89,8 @@ export function bedrockProvider(
 
 /**
  * The input of the reply's one submit_desk call, as the exact text Bedrock sent, so the relay
- * validates what the model wrote rather than a reparsed copy.
+ * validates what the model wrote rather than a reparsed copy. A connection lost partway through the
+ * reply is no answer at all, so its error propagates unchanged and the relay keeps the call's slot.
  */
 async function readDeskInput(response: Response): Promise<string> {
   const text = await readBoundedText(response, MAX_REPLY_BYTES);
