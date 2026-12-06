@@ -18,13 +18,18 @@ emulator runs on the Windows host. Evidence goes under `build/evidence/`, which 
   which use only the standard library.
 - From WSL, reach the Windows tools through shell functions so that every command below works unchanged.
   pico-cli must be on the Windows PATH, and the repository on a Windows drive (mounted under `/mnt/<drive letter>` in WSL)
-  so that relative output paths given to pico-cli land in the same folder:
+  so that relative output paths given to pico-cli land in the same folder. WSL variables do not reach Windows
+  programs, so `adb.exe` never sees `ANDROID_SERIAL` (`ANDROID_SERIAL=bogus-serial adb.exe shell` still
+  reaches the emulator): the `adb` function passes the serial as `-s <serial>` once step 1 has set it.
 
   ```bash
-  adb() { adb.exe "$@"; }
+  adb() { adb.exe ${ANDROID_SERIAL:+-s "$ANDROID_SERIAL"} "$@"; }
   pico-cli() { cmd.exe /c pico-cli "$@"; }
   export PICO_CLI="cmd.exe /c pico-cli"    # read by scripts/pico_ui.py
   ```
+
+  The skills pass `--device "$ANDROID_SERIAL"` to pico-cli themselves, and `pico_ui.py` reads the variable
+  on the WSL side. In PowerShell or cmd, give adb `-s <serial>` yourself whenever two emulators run.
 
 ## Steps
 
@@ -33,7 +38,7 @@ emulator runs on the Windows host. Evidence goes under `build/evidence/`, which 
    ```bash
    adb devices                                     # "emulator-5554   device" means one is running
    pico-cli emulator start --avd "<PICO AVD name>" # only when none is listed; returns once adb is ready
-   export ANDROID_SERIAL=emulator-5554             # the serial adb printed; adb and pico_ui.py read it
+   export ANDROID_SERIAL=emulator-5554             # the serial adb printed, for adb and pico_ui.py
    ```
 
 2. Silence it before anything else. Every check here is visual, and a run must never play sound on the host.
@@ -84,10 +89,24 @@ emulator runs on the Windows host. Evidence goes under `build/evidence/`, which 
    adb logcat -d -s SecondBell:I StageHost:I TablePlacement:I StageBell:I
    ```
 
+   Names match from their start, ignoring case, so a visible label that differs from its accessible name
+   finds nothing: `tap "News"` fails. The lesson's controls:
+
+   | On screen | Accessible name |
+   |---|---|
+   | News | `Show the news cards`, and `Hide the news cards` while the list is open |
+   | A news card, while the list is open | Its headline: `Ostrel Power says its main plant is running again`, `Quillon Foods meets its sales goal but warns that costs are rising` or `Varden Air grounds its newest jets for safety checks` |
+   | Higher, The same, Lower | `Predict higher`, `Predict the same`, `Predict lower` |
+   | A ticket | `Inspect S1` to `Inspect S8`, `Inspect Bid6`, `Inspect Bid8` |
+   | Recorded, beside the chosen headline | `Recorded desk` (a label, with no action) |
+
+   `Buyers come back`, `Nobody comes back`, `Place on the table`, `Start the sell wave`, `Show receipt`,
+   `Try again`, and on the Stage `Back to the window` and `Look for a table again`, read the same on screen.
+
    `pico_ui.py` uses PICO's semantic interaction (`pico-cli interact query` and `interact act`). Stage
    controls are listed only with `--include-hidden` while the Stage holds Full Space, and an unfiltered
    query can stop at its 100-node limit before reaching them, so the helper narrows each query to the
-   name's first word. A tap takes 6 to 12 s under load: date events from logcat, never from the tap.
+   name's first word. A tap takes 6 to 15 s under load: date events from logcat, never from the tap.
 
 ## Pass condition
 

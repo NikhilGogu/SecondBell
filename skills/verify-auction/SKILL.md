@@ -1,6 +1,6 @@
 ---
 name: verify-auction
-description: Replay Second Bell's lesson and desk fixtures through the unit tests and confirm the auction invariants - every share conserved, nothing filled during the pause, receipts that agree with the trade ledger, one reopening at 8.0 s, and the three curated cards at their reviewed results. Use after any change under market/, news/, content/LessonSession.kt or tools/desks/, and before every release build. No emulator needed.
+description: Replay Second Bell's lesson and desk fixtures through the unit tests and confirm the auction invariants (every share conserved, nothing filled during the pause, receipts that agree with the trade ledger, one reopening at 8.0 s, and the three curated cards at their reviewed results). Use after any change under market/, news/, content/LessonSession.kt or tools/desks/, and before every release build. No emulator needed.
 ---
 
 # Verify the auction

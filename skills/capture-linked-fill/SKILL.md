@@ -68,9 +68,10 @@ Set-Location tools\demo-capture
    .\Measure-Wave.ps1 -Label captured -Results "$Capture\wave-timings.jsonl" -PicoCmd call
    ```
 
-   Expect three lines `captured-...: bell 8.0.. s after the wave start ...`. The wave start is the lesson
+   Measure-Wave drives `emulator-5554` unless you add `-Device <serial>`. Expect three lines
+   `captured-...: bell 8.0.. s after the wave start ...`. The wave start is the lesson
    card's first redraw after the tap (PICO's `PXR-HWUI ... Resize` line) and the bell is StageBell's
-   `Bell rang from the pause stand`, both on the guest's log clock, because a tap takes 6 to 12 s.
+   `Bell rang from the pause stand`, both on the guest's log clock, because a tap takes 6 to 15 s.
 
 5. Stop the recording, then analyse the saved file.
 

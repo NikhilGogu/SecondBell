@@ -9,7 +9,8 @@ description: Check Second Bell's table cue against the tracked head pose. In the
 
 - **Pose control moves the head.** `pico-cli camera move` and `pico-cli camera reset` drive the emulator's
   tracked head, which the app reads exactly as it would read a real headset. They are input to the app.
-  `camera move --screenshot <png>` also saves the view at the final pose.
+  Never use `camera move --screenshot`: its frame leaves out the app's layers, so the table looks empty.
+  After each move, take a default `pico-cli capture screenshot`, which shows the app.
 - **Host video capture only watches.** The Windows host films the emulator window with ffmpeg
   (`tools/demo-capture/Capture-Emulator.ps1`, see the capture-linked-fill skill) and changes nothing in the
   guest. Never record inside the guest (`pico-cli capture record`, `adb shell screenrecord`): it stalls the
@@ -17,7 +18,8 @@ description: Check Second Bell's table cue against the tracked head pose. In the
 
 ## Prerequisites
 
-- The prepare-emulator skill, steps 1, 2 and 4: emulator running and silent, debug APK installed with `-g`.
+- The prepare-emulator skill: in WSL its shell functions, then steps 1, 2 and 4, so that the emulator runs
+  silent, `ANDROID_SERIAL` names it and the debug APK is installed with `-g`.
   Without the spatial data permission there is no table search and no cue.
 - For clips as evidence, the capture-linked-fill prerequisites (Windows PowerShell and ffmpeg 8.x).
 
@@ -62,7 +64,8 @@ RUN=build/evidence/table-cue && mkdir -p "$RUN"
 4. Look down at the lesson, then come back.
 
    ```bash
-   pico-cli camera move --device "$ANDROID_SERIAL" --text "look down 65 degrees" --screenshot "$RUN/2-down65.png"
+   pico-cli camera move --device "$ANDROID_SERIAL" --text "look down 65 degrees"
+   pico-cli capture screenshot --device "$ANDROID_SERIAL" -o "$RUN/2-down65.png" --replace
    pico-cli camera reset --device "$ANDROID_SERIAL"
    pico-cli capture screenshot --device "$ANDROID_SERIAL" -o "$RUN/3-ahead-again.png" --replace
    ```
@@ -89,6 +92,7 @@ Measured on 6 December 2026 (PICO Emulator 6.3.0): table 0.79 x 0.48 m at (0.12,
 
 - logcat shows the `Table` line, with no `Fallback` line, within about 5 s of "Place on the table".
 - `1-ahead.png` shows "Table found. Look down to see the lesson on it."
+- `2-down65.png`, a default capture after looking down 65 degrees, shows the lesson on the coffee table.
 - `3-ahead-again.png`, taken after looking down 65 degrees and resetting, shows no cue.
 
 ## Reset
