@@ -51,6 +51,7 @@ internal class TablePlacementController(
 
     private var request: Request? = null
     private var search: Search? = null
+    private var latestViewer: PlacementPose? = null
 
     override fun start(permissionGranted: Boolean, footprint: Footprint, viewer: PlacementPose) {
         request = Request(permissionGranted, footprint)
@@ -66,6 +67,10 @@ internal class TablePlacementController(
         } else {
             fallBack(viewer, FallbackReason.PERMISSION_DENIED)
         }
+    }
+
+    override fun updateViewer(viewer: PlacementPose) {
+        latestViewer = viewer
     }
 
     override fun dispose() {
@@ -114,7 +119,7 @@ internal class TablePlacementController(
             if (lockedId != null) {
                 // A locked lesson ignores updates and other tables, and leaves only when its own table goes.
                 if (event is PlaneEvent.Removed && event.planeId == lockedId) {
-                    fallBack(viewer, FallbackReason.TABLE_REMOVED)
+                    fallBack(latestViewer ?: viewer, FallbackReason.TABLE_REMOVED)
                 }
                 return
             }

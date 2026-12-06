@@ -30,6 +30,9 @@ interface PlacementController {
 
     fun retry(viewer: PlacementPose)
 
+    /** The latest validated viewer pose; a fallback after the locked table disappears stands in front of it. */
+    fun updateViewer(viewer: PlacementPose)
+
     fun dispose()
 }
 
