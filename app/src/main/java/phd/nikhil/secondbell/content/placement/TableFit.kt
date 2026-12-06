@@ -26,7 +26,7 @@ private const val MIN_AHEAD_COSINE = 0.5f
 /** The cosine of 60 degrees: a lesson turned farther from the viewer shows its panels too edge-on to read. */
 private const val MIN_FACING_COSINE = 0.5f
 
-/** Far enough that the whole pair and the control card under it fit in the emulator's field of view. */
+/** Far enough that the whole pair and the control card beside it fit in the emulator's field of view. */
 private const val FALLBACK_DISTANCE_M = 1.2f
 
 /** The fallback base sits this far below eye level, like a tabletop the viewer looks slightly down on. */

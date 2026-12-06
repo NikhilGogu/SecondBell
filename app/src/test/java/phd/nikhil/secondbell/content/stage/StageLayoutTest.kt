@@ -25,26 +25,21 @@ class StageLayoutTest {
     fun `the control card stands clear of the left stand's front corner, turned to the viewer`() {
         val rig = PlacementPose(StagePoint(0.5f, 0.75f, -1f), yawRadians = 0.3f)
         val footprint = Footprint(widthM = 0.9f, depthM = 0.35f)
-        val card = cardBeside(rig, footprint, cardHeightM = 0.2f)
+        val card = cardBeside(rig, footprint, cardHeightM = 0.2f, TABLE_CARD_TURN_RADIANS)
 
         val bottomRightCorner = rig.toLocal(card.toStage(StagePoint(CARD_WIDTH_M / 2, -0.1f, 0f)))
         assertEquals(-(footprint.widthM / 2 + CARD_GAP_M), bottomRightCorner.x, EPSILON)
         assertEquals(CARD_LIFT_M, bottomRightCorner.y, EPSILON)
         assertEquals(footprint.depthM / 2, bottomRightCorner.z, EPSILON)
-        assertEquals(rig.yawRadians + CARD_TURN_RADIANS, card.yawRadians, EPSILON)
+        assertEquals(rig.yawRadians + TABLE_CARD_TURN_RADIANS, card.yawRadians, EPSILON)
     }
 
     @Test
-    fun `under a floating lesson the card hangs centred below the base, level with its front`() {
-        val rig = PlacementPose(StagePoint(0.5f, 1.15f, -1f), yawRadians = -0.4f)
-        val footprint = Footprint(widthM = 0.9f, depthM = 0.35f)
-        val card = cardBelow(rig, footprint, cardHeightM = 0.2f)
-
-        val topCentre = rig.toLocal(card.toStage(StagePoint(0f, 0.1f, 0f)))
-        assertEquals(0f, topCentre.x, EPSILON)
-        assertEquals(-CARD_LIFT_M, topCentre.y, EPSILON)
-        assertEquals(footprint.depthM / 2, topCentre.z, EPSILON)
-        assertEquals(rig.yawRadians, card.yawRadians, EPSILON)
+    fun `the card turns towards a viewer over a table and stays square to a floating lesson`() {
+        assertEquals(TABLE_CARD_TURN_RADIANS, cardTurn(PlacementStatus.Table("plane-1")), EPSILON)
+        for (reason in FallbackReason.entries) {
+            assertEquals(0f, cardTurn(PlacementStatus.Fallback(reason)), EPSILON)
+        }
     }
 
     @Test
