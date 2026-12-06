@@ -40,9 +40,10 @@ hand-calculated values.
 
 ### The news desk
 
-The News control on Home opens three fictional news cards. Choosing a card runs its recorded desk at once:
-a fixed list of orders from `app/src/main/assets/desks/`, added to the Nobody comes back wave from 4.2 s. A
-Recorded label stands beside the card's headline.
+The News control on Home (accessible name "Show the news cards") opens three fictional news cards.
+Choosing a card closes the list to its headline, with a Recorded label beside it, and adds the card's
+recorded desk to the wave: a fixed list of orders from `app/src/main/assets/desks/` that joins the Nobody
+comes back wave from 4.2 s.
 
 | Card | Pause book at 8.0 s | S6, Keep trading | S6, Pause and reopen | Verdict |
 |---|---|---|---|---|
@@ -87,15 +88,16 @@ approvals needed to deploy it and to open it. I have not deployed the relay or m
 
 ## Install and test
 
-Judges: follow [docs/submission/judge-testing.md](docs/submission/judge-testing.md). In short, start the PICO
-emulator, run `adb install -g SecondBell-0425f10-debug.apk` and open SecondBell. No account, sign-in or
-network connection is needed.
+Judges: follow [docs/submission/judge-testing.md](docs/submission/judge-testing.md). In short: start the PICO
+emulator, run `adb install -g SecondBell-0425f10-debug.apk` (expect `Success`), open SecondBell from the app
+library and play the Varden Air lesson in its seven steps, from Home to Try again. No account, key or network
+is needed, so you can test with airplane mode on.
 
 ## Build from source
 
 Prerequisites:
 
-- JDK 17 or newer. I built with JDK 21.0.13, installed by `pico-cli doctor --fix`.
+- JDK 21. I built with JDK 21.0.13, installed by `pico-cli doctor --fix`.
 - Android SDK with platform 35 (`compileSdk`, `targetSdk` and `minSdk` are 35). Gradle finds it through
   `ANDROID_HOME` or `sdk.dir` in `local.properties`, which Git ignores.
 - Network access on the first build, to download Gradle 8.13, Android Gradle Plugin 8.13.2, Kotlin 2.1.20 and
@@ -109,7 +111,10 @@ Prerequisites:
 ./gradlew assembleDebug       # writes app/build/outputs/apk/debug/app-debug.apk
 ```
 
-On Windows run `gradlew.bat` with the same tasks. Both tasks together took 3 min 2 s on my laptop.
+On Windows run `gradlew.bat` with the same tasks. Both tasks together took 3 min 2 s on my laptop. Do not
+pass `-PsecondBellRelayUrl`: without it the build has no Live control and makes no network calls. The release
+APK was built from commit `0425f10`. A build on another machine is signed with that machine's debug key, so
+its SHA-256 differs from the release APK's even at that commit.
 
 The relay has its own tests:
 
