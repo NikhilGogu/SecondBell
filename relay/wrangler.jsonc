@@ -1,0 +1,29 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "second-bell-relay",
+  "main": "src/index.ts",
+  "compatibility_date": "2025-10-01",
+  "workers_dev": true,
+  // Preview URLs could keep an older Live version reachable after a shutdown deploy.
+  "preview_urls": false,
+  "send_metrics": false,
+  "durable_objects": {
+    "bindings": [{ "name": "QUOTA", "class_name": "QuotaLedger" }]
+  },
+  // SQLite-backed Durable Objects are the kind the Workers Free plan allows.
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["QuotaLedger"] }],
+  "vars": {
+    // The Live kill switch. Every committed deploy is off; Gate 2 in RUNBOOK.md opens it with --var LIVE:on.
+    "LIVE": "off",
+    "PROVIDER": "bedrock",
+    "CLIENT_LIMIT": "3",
+    "CLIENT_WINDOW_SECONDS": "600",
+    "GLOBAL_LIMIT": "40",
+    "MAX_IN_FLIGHT": "2",
+    "PROVIDER_TIMEOUT_MS": "8000",
+    // Filled in at Gate 2, once model access in the region is confirmed.
+    "BEDROCK_REGION": "",
+    "BEDROCK_MODEL_ID": ""
+  }
+  // Secrets, set at Gate 2 only and never committed: AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_SESSION_TOKEN.
+}

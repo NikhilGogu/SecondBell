@@ -1,0 +1,21 @@
+{
+  "name": "second-bell-relay",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Closed-by-default Live relay for Second Bell's news desks",
+  "type": "module",
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "@aws-crypto/sha256-js": "^5.2.0",
+    "@cloudflare/workers-types": "^5.20261203.1",
+    "@smithy/signature-v4": "^5.7.6",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.171.0"
+  }
+}

@@ -1,0 +1,4 @@
+# Copy to .dev.vars for `npm run dev`: a local relay that answers from the fake provider.
+# The fake refuses every non-local hostname, so it can never pass for Live once deployed.
+LIVE=on
+PROVIDER=fake
