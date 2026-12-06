@@ -109,6 +109,10 @@ class LessonSession {
     var selectedId by mutableIntStateOf(DEMO_ORDER_ID)
         private set
 
+    /** How many sell waves have started. "Try again" returns to predicting but never lowers it. */
+    var wavesStarted = 0
+        private set
+
     /**
      * The surface whose driver moves the clock and whose card takes the learner's input. The host
      * hands it over on Stage entry and exit, and a handoff keeps every choice the learner made.
@@ -167,6 +171,7 @@ class LessonSession {
     fun startSellWave() {
         if (phase != LessonPhase.Predicting || guess == null) return
         phase = LessonPhase.Playing
+        wavesStarted++
         currentGeneration++
     }
 

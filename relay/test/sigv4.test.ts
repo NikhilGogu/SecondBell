@@ -1,6 +1,7 @@
 import { Sha256 } from "@aws-crypto/sha256-js";
 import { SignatureV4 } from "@smithy/signature-v4";
 import { describe, expect, it } from "vitest";
+import { invokeModelUrl } from "../src/bedrock";
 import { signAwsRequest } from "../src/sigv4";
 
 // The documented example credentials from AWS's Signature Version 4 test suite.
@@ -23,6 +24,34 @@ describe("signAwsRequest", () => {
       authorization:
         "AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/20150830/us-east-1/service/aws4_request, " +
         "SignedHeaders=host;x-amz-date, Signature=5fa00fa31553b73ebf1942676e86291e8372ff2a2260956d9b8aae1d763fbf31",
+    });
+  });
+
+  // Computed offline with botocore 1.43.75, the AWS CLI's signer: SigV4Auth(credentials, "bedrock", "eu-west-2")
+  // over this request, with its clock fixed at 2026-12-06T12:00:00Z.
+  it("matches an independent botocore vector for Bedrock with an encoded model ID and temporary credentials", async () => {
+    const url = invokeModelUrl("eu-west-2", "eu.anthropic.claude-haiku-4-5-20251001-v1:0");
+    const headers = await signAwsRequest({
+      method: "POST",
+      url,
+      headers: { accept: "application/json", "content-type": "application/json" },
+      body: '{"anthropic_version":"bedrock-2023-05-31","max_tokens":256,"messages":[]}',
+      region: "eu-west-2",
+      service: "bedrock",
+      credentials: { ...CREDENTIALS, sessionToken: "session-token-example" },
+      date: new Date("2026-12-06T12:00:00Z"),
+    });
+
+    expect(url.pathname).toBe("/model/eu.anthropic.claude-haiku-4-5-20251001-v1%3A0/invoke");
+    expect(headers).toEqual({
+      accept: "application/json",
+      "content-type": "application/json",
+      "x-amz-date": "20261206T120000Z",
+      "x-amz-security-token": "session-token-example",
+      authorization:
+        "AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/20261206/eu-west-2/bedrock/aws4_request, " +
+        "SignedHeaders=accept;content-type;host;x-amz-date;x-amz-security-token, " +
+        "Signature=5f209a4f50274dce7d1907a95017b62336720fafb26e402bff29ea1b408a3bf9",
     });
   });
 

@@ -35,6 +35,7 @@ import phd.nikhil.secondbell.market.Rule
 import phd.nikhil.secondbell.news.ui.DeskSourceLabel
 import phd.nikhil.secondbell.news.ui.NewsDeskPanel
 import phd.nikhil.secondbell.news.ui.NewsDeskState
+import phd.nikhil.secondbell.news.ui.NewsToggle
 import phd.nikhil.secondbell.news.ui.rememberNewsDeskState
 
 private const val TIME_SCALE_NOTE = "Time is compressed: the five second pause stands for minutes in a real market."
@@ -112,7 +113,8 @@ private fun HomeLesson(
             onShowReceipt = onShowReceipt,
             modifier = Modifier.fillMaxWidth(),
             onChooseLesson = newsDesk::chooseLesson,
-            deskPicker = { NewsDeskPanel(newsDesk) },
+            newsToggle = { NewsToggle(newsDesk) },
+            newsPanel = { NewsDeskPanel(newsDesk) },
         ) {
             LessonActionButton(label = "Place on the table", onClick = onEnterStage)
         }
@@ -140,9 +142,10 @@ private fun LessonOnStageNotice() {
 }
 
 /**
- * The lesson card: the lesson choice beside the host's [navigation] actions, the host's [deskPicker],
- * then the step the learner is on. Every surface that shows the lesson uses this card, so every
- * surface names the news card on show and whether its desk is Recorded or Live.
+ * The lesson card: the lesson choices beside the host's [newsToggle] and [navigation] actions, the
+ * title of what both books run, the host's [newsPanel], then the step the learner is on. Every surface
+ * that shows the lesson uses this card, so every surface names the news card on show and whether its
+ * desk is Recorded or Live.
  */
 @Composable
 fun LessonControls(
@@ -150,7 +153,8 @@ fun LessonControls(
     onShowReceipt: () -> Unit,
     modifier: Modifier = Modifier,
     onChooseLesson: (Lesson) -> Unit = session::chooseLesson,
-    deskPicker: @Composable () -> Unit = {},
+    newsToggle: @Composable () -> Unit = {},
+    newsPanel: @Composable () -> Unit = {},
     navigation: @Composable RowScope.() -> Unit = {},
 ) {
     Column(
@@ -160,10 +164,20 @@ fun LessonControls(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            LessonPicker(runs = session.runs, onChoose = onChooseLesson, modifier = Modifier.weight(1f))
+            val runs = session.runs
+            Lesson.entries.forEach { lesson ->
+                ChoiceButton(
+                    label = lesson.title,
+                    chosen = runs.news == null && lesson == runs.lesson,
+                    onChoose = { onChooseLesson(lesson) },
+                )
+            }
+            newsToggle()
+            Spacer(Modifier.weight(1f))
             navigation()
         }
-        deskPicker()
+        RunTitle(runs = session.runs)
+        newsPanel()
         when (session.phase) {
             LessonPhase.Predicting -> PredictionStep(
                 guess = session.guess,
@@ -202,39 +216,20 @@ internal fun LessonActionButton(
     }
 }
 
+/**
+ * What both books run, on a line of its own so it stays legible: an original lesson's summary, or the
+ * news card in heading type with where its desk came from, so a recorded desk never passes for Live.
+ */
 @Composable
-private fun LessonPicker(runs: LessonRuns, onChoose: (Lesson) -> Unit, modifier: Modifier = Modifier) {
-    Row(
-        modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        val news = runs.news
-        Lesson.entries.forEach { lesson ->
-            ChoiceButton(
-                label = lesson.title,
-                chosen = news == null && lesson == runs.lesson,
-                onChoose = { onChoose(lesson) },
-            )
+private fun RunTitle(runs: LessonRuns) {
+    val news = runs.news
+    if (news == null) {
+        Body(runs.lesson.summary)
+    } else {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            DeskSourceLabel(source = news.source)
+            Heading(news.card.headline)
         }
-        if (news == null) {
-            Body(text = runs.lesson.summary, modifier = Modifier.weight(1f))
-        } else {
-            NewsRunTitle(run = news, modifier = Modifier.weight(1f))
-        }
-    }
-}
-
-/** The card both books run and where its desk came from, so a recorded desk never passes for Live. */
-@Composable
-private fun NewsRunTitle(run: NewsRun, modifier: Modifier = Modifier) {
-    Row(
-        modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        DeskSourceLabel(source = run.source)
-        Body(text = run.card.headline, modifier = Modifier.weight(1f))
     }
 }
 
@@ -280,10 +275,11 @@ private fun ResultStep(verdict: Verdict?, onShowReceipt: () -> Unit, onRetry: ()
         if (verdict != null) {
             Heading(verdict.headline())
             Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                Body(text = outcomeLine(Rule.KEEP_TRADING, verdict.keep), modifier = Modifier.weight(1f))
-                Body(text = outcomeLine(Rule.PAUSE_AND_REOPEN, verdict.pause), modifier = Modifier.weight(1f))
+                Emphasis(text = outcomeLine(Rule.KEEP_TRADING, verdict.keep), modifier = Modifier.weight(1f))
+                Emphasis(text = outcomeLine(Rule.PAUSE_AND_REOPEN, verdict.pause), modifier = Modifier.weight(1f))
             }
-            Body("${verdict.predictionCheck()} $TIME_SCALE_NOTE")
+            Emphasis(verdict.predictionCheck())
+            Body(TIME_SCALE_NOTE)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             LessonActionButton(label = "Show receipt", onClick = onShowReceipt)
@@ -331,9 +327,23 @@ private fun ButtonLabel(text: String) {
     )
 }
 
+// Headings and emphasised lines carry the title, the question and the verdict, so they are sized to
+// stay legible in the 864 px demo capture of the whole room; the explanations around them may not.
 @Composable
 private fun Heading(text: String) {
-    Text(text = text, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, lineHeight = 28.sp)
+    Text(text = text, color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold, lineHeight = 34.sp)
+}
+
+@Composable
+private fun Emphasis(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text = text,
+        modifier = modifier,
+        color = Color.White,
+        fontSize = 22.sp,
+        fontWeight = FontWeight.SemiBold,
+        lineHeight = 28.sp,
+    )
 }
 
 @Composable

@@ -4,11 +4,22 @@ plugins {
     alias(libs.plugins.compose.compiler)
 }
 
+/**
+ * True for `https://host` or `https://host:port` and nothing more. The client appends `/v1/desk`, the
+ * only path the relay serves, and no proxy strips a prefix, so an address with a path would never reach it.
+ */
+fun isHttpsOrigin(address: String): Boolean {
+    val origin = Regex("""https://[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*(:(\d{1,5}))?""").matchEntire(address) ?: return false
+    val port = origin.groupValues[3]
+    return port.isEmpty() || port.toInt() in 1..65535
+}
+
 // Live stays off unless the entrant approves a fixed HTTPS relay and builds with
-// -PsecondBellRelayUrl=https://<relay>. Without it the app has no relay and makes no network calls.
-val relayBaseUrl: String = providers.gradleProperty("secondBellRelayUrl").getOrElse("")
-require(relayBaseUrl.isEmpty() || relayBaseUrl.matches(Regex("""https://[A-Za-z0-9.-]+(:\d+)?(/[A-Za-z0-9._~-]+)*"""))) {
-    "secondBellRelayUrl must be a plain https:// address"
+// -PsecondBellRelayUrl=https://<relay host>. Without it the app has no relay and makes no network calls.
+val relayOrigin: String = providers.gradleProperty("secondBellRelayUrl").getOrElse("")
+require(relayOrigin.isEmpty() || isHttpsOrigin(relayOrigin)) {
+    "secondBellRelayUrl must be an https:// origin with an optional port and no path, " +
+        "such as https://relay.example.com or https://relay.example.com:8443, but was \"$relayOrigin\""
 }
 
 android {
@@ -24,7 +35,7 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters.add("arm64-v8a") }
-        buildConfigField("String", "RELAY_BASE_URL", "\"$relayBaseUrl\"")
+        buildConfigField("String", "RELAY_ORIGIN", "\"$relayOrigin\"")
     }
 
     buildTypes {

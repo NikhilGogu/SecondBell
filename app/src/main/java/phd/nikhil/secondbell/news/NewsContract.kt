@@ -31,7 +31,7 @@ enum class DeskSource { RECORDED, LIVE }
  * recorded files and Live replies, and the deterministic orders a desk produces for both books.
  * The relay speaks the same format: `POST /v1/desk` with `{"v":1,"cardId":"<id>"}` returns a Desk v1
  * body with 200, or an error status (400 bad request, 404 unknown card, 429 rate limited,
- * 503 Live switched off, 502 provider or validation failure, 504 timeout).
+ * 503 Live unavailable (switched off or not configured), 502 provider or validation failure, 504 timeout).
  */
 interface NewsDesk {
     fun cards(): List<NewsCard>
