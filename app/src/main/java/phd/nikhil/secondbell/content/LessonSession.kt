@@ -1,12 +1,19 @@
 package phd.nikhil.secondbell.content
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import phd.nikhil.secondbell.content.stage.LessonSurface
 import phd.nikhil.secondbell.market.LESSON_REFERENCE_PRICE
 import phd.nikhil.secondbell.market.OrderIntent
 import phd.nikhil.secondbell.market.Receipt
@@ -91,6 +98,26 @@ class LessonSession {
     var selectedId by mutableIntStateOf(DEMO_ORDER_ID)
         private set
 
+    /** The surface whose driver moves the clock. The host hands it over on Stage entry and exit. */
+    var activeSurface: LessonSurface
+        get() = drivingSurface
+        set(value) {
+            if (value == drivingSurface) return
+            drivingSurface = value
+            currentGeneration++
+        }
+
+    private var drivingSurface by mutableStateOf(LessonSurface.HOME_VOLUME)
+
+    /**
+     * Advances with every sell wave and every surface handoff. A driver plays one generation, so a
+     * frame it was already waiting for when either happened can never move the clock.
+     */
+    private var currentGeneration by mutableIntStateOf(0)
+
+    /** The newest driver of the current generation, the only one allowed to move the clock. */
+    private var clockOwner: Any? = null
+
     /** Receipts only exist once the whole sell wave has played. */
     val canInspect: Boolean get() = phase == LessonPhase.Finished
 
@@ -114,7 +141,9 @@ class LessonSession {
     }
 
     fun startSellWave() {
-        if (phase == LessonPhase.Predicting && guess != null) phase = LessonPhase.Playing
+        if (phase != LessonPhase.Predicting || guess == null) return
+        phase = LessonPhase.Playing
+        currentGeneration++
     }
 
     fun select(orderId: Int) {
@@ -129,24 +158,33 @@ class LessonSession {
         selectedId = DEMO_ORDER_ID
     }
 
+    /** The generation [surface] should play now, or null while it must leave the clock alone. */
+    internal fun playbackGenerationFor(surface: LessonSurface): Int? =
+        if (phase == LessonPhase.Playing && surface == activeSurface) currentGeneration else null
+
     /**
-     * Advances the clock with the monotonic frame clock until the lesson ends, calling [onReopen]
-     * once as the clock passes the reopening. A cancelled call resumes from where it stopped.
-     * A restart or a lesson switch ends the call without touching the clock.
+     * Advances the clock with the monotonic frame clock while [generation] is current and no newer
+     * driver has started, calling [onReopen] once as the clock passes the reopening. The first frame
+     * is the time origin, so a driver started after a stop or a handoff skips the time away. However
+     * the call ends, the clock stays where it is.
      */
-    suspend fun play(onReopen: () -> Unit) {
-        val playedRuns = runs
+    suspend fun play(generation: Int, onReopen: () -> Unit) {
+        if (!isCurrent(generation)) return
+        val driver = Any()
+        clockOwner = driver
         val resumedFromMs = elapsedMs
-        val startNanos = withFrameNanos { it }
-        while (isPlaying(playedRuns)) {
-            val nowMs = withFrameNanos { frameNanos -> resumedFromMs + (frameNanos - startNanos) / 1_000_000 }
-            // A restart or a lesson switch can land while the frame is pending, before this call is cancelled.
-            if (!isPlaying(playedRuns)) return
+        val originNanos = withFrameNanos { it }
+        while (drives(driver, generation)) {
+            val nowMs = withFrameNanos { frameNanos -> resumedFromMs + (frameNanos - originNanos) / 1_000_000 }
+            // A retry, a lesson switch, a handoff or a newer driver can land while the frame is pending.
+            if (!drives(driver, generation)) return
             advanceTo(nowMs, onReopen)
         }
     }
 
-    private fun isPlaying(playedRuns: LessonRuns) = runs === playedRuns && phase == LessonPhase.Playing
+    private fun isCurrent(generation: Int) = generation == currentGeneration && phase == LessonPhase.Playing
+
+    private fun drives(driver: Any, generation: Int) = clockOwner === driver && isCurrent(generation)
 
     private fun advanceTo(nowMs: Long, onReopen: () -> Unit) {
         val previousMs = elapsedMs
@@ -154,6 +192,23 @@ class LessonSession {
         val reopenAtMs = runs.reopenAtMs
         if (reopenAtMs != null && reopenAtMs > previousMs && reopenAtMs <= elapsedMs) onReopen()
         if (elapsedMs == LESSON_END_MS) phase = LessonPhase.Finished
+    }
+}
+
+/**
+ * Plays the sell wave from [surface] while it is the session's active surface and its window is
+ * started. A handoff, a stop or a new wave cancels this driver and keeps the lesson time, and the
+ * next driver resumes from a fresh frame. [onReopen] runs once per wave, at the live reopening.
+ */
+@Composable
+fun LessonPlaybackDriver(session: LessonSession, surface: LessonSurface, onReopen: () -> Unit) {
+    val generation = session.playbackGenerationFor(surface) ?: return
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val currentOnReopen by rememberUpdatedState(onReopen)
+    LaunchedEffect(session, generation, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            session.play(generation, onReopen = { currentOnReopen() })
+        }
     }
 }
 

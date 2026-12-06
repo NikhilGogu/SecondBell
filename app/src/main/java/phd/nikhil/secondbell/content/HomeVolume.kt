@@ -1,38 +1,62 @@
 package phd.nikhil.secondbell.content
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.pico.spatial.ui.design.Button
-import com.pico.spatial.ui.design.PicoTheme
+import com.pico.spatial.ui.design.ButtonDefaults
 import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.design.ToggleButton
-import com.pico.spatial.ui.foundation.material.backgroundMaterial
+import com.pico.spatial.ui.design.ToggleButtonDefaults
 import com.pico.spatial.ui.platform.LocalAudioEffectPlayer
 import com.pico.spatial.ui.platform.SpatialSoundEffect
+import phd.nikhil.secondbell.content.stage.LessonSurface
 import phd.nikhil.secondbell.market.Rule
 
 private const val TIME_SCALE_NOTE = "Time is compressed: the five second pause stands for minutes in a real market."
 
-/** The two exchanges and the lesson controls. [onShowReceipt] asks for the receipt window. */
+// The card matches the dark exchange panels, so light text and the amber of the highlighted
+// ticket keep their contrast whatever room is behind the volume.
+private val CardSurface = Color(0xF2161D23)
+private val CardShape = RoundedCornerShape(24.dp)
+private val BodyInk = Color(0xFFE3E9EE)
+private val Ink = Color(0xFF1C1B1F)
+private val ChosenFill = Color(0xFFFFC94A)
+private val UnchosenFill = Color(0x33FFFFFF)
+
+/**
+ * The two exchanges above the lesson controls. [onShowReceipt] asks for the receipt window and
+ * [onEnterStage] moves the lesson onto a table in the room.
+ */
 @Composable
-fun HomeVolume(onShowReceipt: () -> Unit) {
+fun HomeVolume(onShowReceipt: () -> Unit, onEnterStage: () -> Unit) {
     val session = LocalLessonSession.current
-    SellWavePlayback(session)
+    val audio = LocalAudioEffectPlayer.current
+    LessonPlaybackDriver(
+        session = session,
+        surface = LessonSurface.HOME_VOLUME,
+        onReopen = { audio.playSystem(SpatialSoundEffect.StateSuccess) },
+    )
     Column(
-        modifier = Modifier.fillMaxSize().padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        modifier = Modifier.fillMaxSize().padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         val runs = session.runs
         ExchangePair(
@@ -50,35 +74,42 @@ fun HomeVolume(onShowReceipt: () -> Unit) {
             modifier = Modifier.fillMaxWidth().weight(1f),
             canInspect = session.canInspect,
         )
-        LessonControls(
-            session = session,
-            onShowReceipt = onShowReceipt,
-            modifier = Modifier.fillMaxWidth(),
-        )
+        LessonControls(session = session, onShowReceipt = onShowReceipt, modifier = Modifier.fillMaxWidth()) {
+            LessonActionButton(
+                label = "Place on the table",
+                onClick = onEnterStage,
+                enabled = session.activeSurface == LessonSurface.HOME_VOLUME,
+                disabledReason = "The lesson is on the table",
+            )
+        }
     }
 }
 
-/** Runs the shared clock while the sell wave plays and marks the reopening with a success sound. */
+/**
+ * The lesson card: the lesson choice beside the host's [navigation] actions, then the step the
+ * learner is on. Every surface that shows the lesson uses this card.
+ */
 @Composable
-private fun SellWavePlayback(session: LessonSession) {
-    if (session.phase != LessonPhase.Playing) return
-    val audio = LocalAudioEffectPlayer.current
-    LaunchedEffect(session.runs) {
-        session.play(onReopen = { audio.playSystem(SpatialSoundEffect.StateSuccess) })
-    }
-}
-
-@Composable
-private fun LessonControls(session: LessonSession, onShowReceipt: () -> Unit, modifier: Modifier = Modifier) {
+fun LessonControls(
+    session: LessonSession,
+    onShowReceipt: () -> Unit,
+    modifier: Modifier = Modifier,
+    navigation: @Composable RowScope.() -> Unit = {},
+) {
     Column(
         modifier = modifier
-            .backgroundMaterial()
-            .clip(RoundedCornerShape(32.dp))
-            .padding(28.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+            .background(CardSurface, CardShape)
+            .padding(horizontal = 20.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text(text = "Does pausing trading protect the next seller?", style = PicoTheme.typography.headlineSmall)
-        LessonPicker(selected = session.runs.lesson, onChoose = session::chooseLesson)
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            LessonPicker(
+                selected = session.runs.lesson,
+                onChoose = session::chooseLesson,
+                modifier = Modifier.weight(1f),
+            )
+            navigation()
+        }
         when (session.phase) {
             LessonPhase.Predicting -> PredictionStep(
                 guess = session.guess,
@@ -95,77 +126,138 @@ private fun LessonControls(session: LessonSession, onShowReceipt: () -> Unit, mo
     }
 }
 
+/**
+ * A white action on the dark lesson card, also there for a host's navigation actions.
+ * [disabledReason] tells assistive technology why a disabled action is unavailable.
+ */
 @Composable
-private fun LessonPicker(selected: Lesson, onChoose: (Lesson) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Lesson.entries.forEach { lesson ->
-                ToggleButton(checked = lesson == selected, onCheckedChange = { onChoose(lesson) }) {
-                    Text(lesson.title)
-                }
-            }
+internal fun LessonActionButton(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    disabledReason: String? = null,
+) {
+    Button(
+        onClick = onClick,
+        modifier = modifier.semantics { if (!enabled && disabledReason != null) stateDescription = disabledReason },
+        enabled = enabled,
+        colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Ink),
+    ) {
+        ButtonLabel(label)
+    }
+}
+
+@Composable
+private fun LessonPicker(selected: Lesson, onChoose: (Lesson) -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Lesson.entries.forEach { lesson ->
+            ChoiceButton(label = lesson.title, chosen = lesson == selected, onChoose = { onChoose(lesson) })
         }
-        Text(
-            text = "Controlled lesson: both exchanges get the same fixed orders, so only the rule differs. " +
-                selected.summary,
-            style = PicoTheme.typography.bodyMedium,
-        )
+        Body(text = selected.summary, modifier = Modifier.weight(1f))
     }
 }
 
 @Composable
 private fun PredictionStep(guess: PriceMove?, onPredict: (PriceMove) -> Unit, onStart: () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(
-            text = "Predict: with Pause and reopen, will S6, the highlighted seller, sell higher, " +
-                "the same or lower than with Keep trading?",
-            style = PicoTheme.typography.bodyLarge,
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Heading("Does pausing trading protect the next seller?")
+        Body(
+            "Both exchanges get the same orders, so only the rule differs. With Pause and reopen, will S6, " +
+                "the highlighted seller, sell higher, the same or lower than with Keep trading?",
         )
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             PriceMove.entries.forEach { move ->
-                ToggleButton(checked = move == guess, onCheckedChange = { onPredict(move) }) {
-                    Text(move.label)
-                }
+                ChoiceButton(
+                    label = move.label,
+                    chosen = move == guess,
+                    onChoose = { onPredict(move) },
+                    actionName = "Predict ${move.label.lowercase()}",
+                )
             }
             Spacer(Modifier.weight(1f))
-            Button(onClick = onStart, enabled = guess != null) {
-                Text("Start the sell wave")
-            }
+            LessonActionButton(
+                label = "Start the sell wave",
+                onClick = onStart,
+                enabled = guess != null,
+                disabledReason = "Choose a prediction first",
+            )
         }
     }
 }
 
 @Composable
 private fun PlaybackStatus(elapsedMs: Long) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            text = "Sell wave: ${millisToSecondsText(elapsedMs)} of ${millisToSecondsText(LESSON_END_MS)}",
-            style = PicoTheme.typography.titleMedium,
-        )
-        Text(text = TIME_SCALE_NOTE, style = PicoTheme.typography.bodyLarge)
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Heading("Sell wave playing: ${millisToSecondsText(elapsedMs)} of ${millisToSecondsText(LESSON_END_MS)}")
+        Body(TIME_SCALE_NOTE)
     }
 }
 
 @Composable
 private fun ResultStep(verdict: Verdict?, onShowReceipt: () -> Unit, onRetry: () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (verdict != null) {
-            Text(text = verdict.headline(), style = PicoTheme.typography.titleMedium)
-            Text(text = outcomeLine(Rule.KEEP_TRADING, verdict.keep), style = PicoTheme.typography.bodyLarge)
-            Text(text = outcomeLine(Rule.PAUSE_AND_REOPEN, verdict.pause), style = PicoTheme.typography.bodyLarge)
-            Text(text = verdict.predictionCheck(), style = PicoTheme.typography.bodyLarge)
+            Heading(verdict.headline())
+            Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                Body(text = outcomeLine(Rule.KEEP_TRADING, verdict.keep), modifier = Modifier.weight(1f))
+                Body(text = outcomeLine(Rule.PAUSE_AND_REOPEN, verdict.pause), modifier = Modifier.weight(1f))
+            }
+            Body("${verdict.predictionCheck()} $TIME_SCALE_NOTE")
         }
-        Text(text = TIME_SCALE_NOTE, style = PicoTheme.typography.bodyMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Button(onClick = onShowReceipt) {
-                Text("Show receipt")
-            }
-            Button(onClick = onRetry) {
-                Text("Try again")
-            }
-            Text(text = "Or pinch any ticket to see its receipt.", style = PicoTheme.typography.bodyMedium)
+            LessonActionButton(label = "Show receipt", onClick = onShowReceipt)
+            LessonActionButton(label = "Try again", onClick = onRetry)
+            Body(text = "Or pinch any ticket to see its receipt.", modifier = Modifier.weight(1f))
         }
     }
+}
+
+/** A peer choice that turns the amber of the highlighted ticket once chosen. */
+@Composable
+private fun ChoiceButton(label: String, chosen: Boolean, onChoose: () -> Unit, actionName: String? = null) {
+    ToggleButton(
+        checked = chosen,
+        onCheckedChange = { onChoose() },
+        modifier = Modifier.semantics {
+            actionName?.let { contentDescription = it }
+            stateDescription = if (chosen) "Chosen" else "Not chosen"
+        },
+        colors = ToggleButtonDefaults.toggleButtonColors(
+            checkedContainerColor = ChosenFill,
+            checkedContentColor = Ink,
+            uncheckedContainerColor = UnchosenFill,
+            uncheckedContentColor = Color.White,
+        ),
+    ) {
+        ButtonLabel(label)
+    }
+}
+
+@Composable
+private fun ButtonLabel(text: String) {
+    Text(text = text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+}
+
+@Composable
+private fun Heading(text: String) {
+    Text(text = text, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, lineHeight = 28.sp)
+}
+
+@Composable
+private fun Body(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text = text,
+        modifier = modifier,
+        color = BodyInk,
+        fontSize = 18.sp,
+        fontWeight = FontWeight.Medium,
+        lineHeight = 24.sp,
+    )
 }
 
 private fun Verdict.headline(): String = when (actual) {
