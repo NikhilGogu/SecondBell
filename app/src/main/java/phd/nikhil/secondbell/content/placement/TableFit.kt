@@ -23,7 +23,8 @@ private const val MAX_TABLE_DISTANCE_M = 3f
 /** The cosine of 60 degrees: a table farther off the viewer's heading is beside them, not in front. */
 private const val MIN_AHEAD_COSINE = 0.5f
 
-private const val FALLBACK_DISTANCE_M = 0.9f
+/** Far enough that the whole pair and the control card under it fit in the emulator's field of view. */
+private const val FALLBACK_DISTANCE_M = 1.2f
 
 /** The fallback base sits this far below eye level, like a tabletop the viewer looks slightly down on. */
 private const val FALLBACK_DROP_M = 0.5f

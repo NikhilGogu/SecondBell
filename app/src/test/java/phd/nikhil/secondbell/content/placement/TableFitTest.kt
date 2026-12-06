@@ -75,9 +75,9 @@ class TableFitTest {
 
     @Test
     fun `the fallback stands upright ahead of the viewer, a little below their eyes, facing them`() {
-        assertPoseEquals(PlacementPose(StagePoint(0f, 1.1f, -0.9f), 0f), fallbackPose(VIEWER))
+        assertPoseEquals(PlacementPose(StagePoint(0f, 1.1f, -1.2f), 0f), fallbackPose(VIEWER))
 
         val lookingLeft = PlacementPose(StagePoint(1f, 1.2f, 2f), yawRadians = quarterTurn)
-        assertPoseEquals(PlacementPose(StagePoint(0.1f, 0.7f, 2f), quarterTurn), fallbackPose(lookingLeft))
+        assertPoseEquals(PlacementPose(StagePoint(-0.2f, 0.7f, 2f), quarterTurn), fallbackPose(lookingLeft))
     }
 }

@@ -10,8 +10,11 @@ import phd.nikhil.secondbell.content.stage.PlacementPose
 import phd.nikhil.secondbell.market.OrderIntent
 import phd.nikhil.secondbell.market.RunResult
 
-/** On a table one layout dp is 0.87 mm long, so the 920 dp pair stands 0.80 m wide. */
-private const val TABLE_METERS_PER_DP = 0.00087f
+/**
+ * On a table one layout dp is 0.70 mm long, so the 920 dp pair stands 0.64 m wide: with its margins it
+ * fits the emulator living room's 0.79 m and 0.85 m tables.
+ */
+private const val TABLE_METERS_PER_DP = 0.0007f
 
 /** The table area the pair stands on, bottom-centred: the canvas width by the plinth-to-ticket depth. */
 val EXCHANGE_PAIR_FOOTPRINT: Footprint = Footprint(

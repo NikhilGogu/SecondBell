@@ -30,8 +30,12 @@ private val LipColor = Color(0xFFE6EBEF)
  * [bindPanel], place the pair with [centerInView] or [standAt], and [dispose] of it with their view.
  */
 internal class PairRig(private val metersPerDp: Float) {
-    /** The bottom centre of the footprint, +y up and +z towards the viewer. Hidden until first placed. */
-    val root = Entity().apply { enabled = false }
+    /**
+     * The bottom centre of the footprint, +y up and +z towards the viewer. It starts enabled: attachment
+     * panels bound under a disabled parent never appear in the emulator, so a Stage host hides the rig by
+     * placing it with a null pose instead.
+     */
+    val root = Entity()
 
     /** The canvas centre, where the layout is measured from. The parts and every bound panel hang from it. */
     private val canvas = Entity()

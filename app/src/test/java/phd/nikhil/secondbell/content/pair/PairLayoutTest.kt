@@ -59,7 +59,7 @@ class PairLayoutTest {
     fun `the footprint is the canvas at table size, standing on its base`() {
         val footprint = EXCHANGE_PAIR_FOOTPRINT
 
-        assertEquals(0.80f, footprint.widthM, 0.01f)
+        assertEquals(0.64f, footprint.widthM, 0.01f)
         assertEquals(LayoutDepth / CanvasWidth, footprint.depthM / footprint.widthM, 1e-5f)
         assertEquals(CanvasHeight / 2, CanvasCenterFromBase.y)
         assertTrue(TripLaneZ + BlockDepth / 2 <= TicketRailZ)
