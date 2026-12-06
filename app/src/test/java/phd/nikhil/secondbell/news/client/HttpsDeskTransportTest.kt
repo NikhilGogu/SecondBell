@@ -24,4 +24,18 @@ class HttpsDeskTransportTest {
             assertThrows(address, IllegalArgumentException::class.java) { HttpsDeskTransport(address) }
         }
     }
+
+    @Test
+    fun `the origin is checked before the desk path is appended`() {
+        listOf(
+            "https://relay.example.com/v1/desk#", // the fragment would swallow the appended path
+            "https://relay.example.com#",
+            "https://relay.example.com?",
+            "https://",
+            "https://:8443",
+            "https:relay.example.com",
+        ).forEach { address ->
+            assertThrows(address, IllegalArgumentException::class.java) { HttpsDeskTransport(address) }
+        }
+    }
 }

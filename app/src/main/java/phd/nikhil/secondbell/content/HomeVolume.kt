@@ -157,11 +157,12 @@ fun LessonControls(
     newsPanel: @Composable () -> Unit = {},
     navigation: @Composable RowScope.() -> Unit = {},
 ) {
+    // On Home the exchanges get whatever height the card leaves, so its spacing stays tight.
     Column(
         modifier = modifier
             .background(CardSurface, CardShape)
-            .padding(horizontal = 20.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             val runs = session.runs
@@ -265,7 +266,7 @@ private fun PredictionStep(guess: PriceMove?, onPredict: (PriceMove) -> Unit, on
 private fun PlaybackStatus(elapsedMs: Long) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Heading("Sell wave playing: ${millisToSecondsText(elapsedMs)} of ${millisToSecondsText(LESSON_END_MS)}")
-        Body(TIME_SCALE_NOTE)
+        Emphasis(TIME_SCALE_NOTE)
     }
 }
 
@@ -279,7 +280,7 @@ private fun ResultStep(verdict: Verdict?, onShowReceipt: () -> Unit, onRetry: ()
                 Emphasis(text = outcomeLine(Rule.PAUSE_AND_REOPEN, verdict.pause), modifier = Modifier.weight(1f))
             }
             Emphasis(verdict.predictionCheck())
-            Body(TIME_SCALE_NOTE)
+            Emphasis(TIME_SCALE_NOTE)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             LessonActionButton(label = "Show receipt", onClick = onShowReceipt)
@@ -320,15 +321,16 @@ internal fun ChoiceButton(
 private fun ButtonLabel(text: String) {
     Text(
         text = text,
-        fontSize = 18.sp,
+        fontSize = 20.sp,
         fontWeight = FontWeight.SemiBold,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
     )
 }
 
-// Headings and emphasised lines carry the title, the question and the verdict, so they are sized to
-// stay legible in the 864 px demo capture of the whole room; the explanations around them may not.
+// Sized for the 864 px demo capture of the whole room. Headings and emphasised lines carry the title,
+// the question, the verdict and what the pause stands for; body text and button labels carry the hints
+// and the controls to use next.
 @Composable
 private fun Heading(text: String) {
     Text(text = text, color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold, lineHeight = 34.sp)
@@ -352,9 +354,9 @@ internal fun Body(text: String, modifier: Modifier = Modifier) {
         text = text,
         modifier = modifier,
         color = BodyInk,
-        fontSize = 18.sp,
+        fontSize = 20.sp,
         fontWeight = FontWeight.Medium,
-        lineHeight = 24.sp,
+        lineHeight = 26.sp,
     )
 }
 
