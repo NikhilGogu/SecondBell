@@ -100,7 +100,7 @@ private const val BELL_WAIT_MS = 3_000L
 private val UsableEyeHeightM = 0.9f..2.4f
 
 /** A viewer at the Stage origin, eyes 1.6 m up, facing -Z: used only when head tracking stays silent. */
-private val DefaultViewer = PlacementPose(StagePoint(0f, 1.6f, 0f), yawRadians = 0f)
+internal val DefaultViewer = PlacementPose(StagePoint(0f, 1.6f, 0f), yawRadians = 0f)
 
 private const val CONTROL_CARD_ID = "StageControlCard"
 private const val TABLE_CUE_ID = "StageTableCue"
@@ -108,17 +108,20 @@ private const val TABLE_CUE_ID = "StageTableCue"
 /** The card is laid out as wide as Home's controls, so they wrap the same way on both surfaces... */
 private val ControlCardLayoutWidth = 900.dp
 
-/** ...and shown this wide, small enough to stand beside the lesson inside the default field of view. */
-internal const val CARD_WIDTH_M = 0.38f
+/**
+ * ...and shown this wide: beside a lesson floating in front of the viewer, the card's far edge then stays about
+ * 30 degrees off their heading, inside the default field of view.
+ */
+internal const val CARD_WIDTH_M = 0.33f
 
-/** The card stands this far left of the lesson's footprint... */
-internal const val CARD_GAP_M = 0.06f
+/** The card stands this far left of the lesson's footprint, clear of the tickets and the books... */
+internal const val CARD_GAP_M = 0.03f
 
-/** ...this far above the surface the lesson stands on, or below the base of a floating lesson... */
+/** ...its bottom edge this far above the lesson's base... */
 internal const val CARD_LIFT_M = 0.02f
 
-/** ...turned this far (35 degrees) towards a viewer in front of the lesson. */
-internal const val CARD_TURN_RADIANS = 0.61f
+/** ...and, on a table, turned this far (35 degrees) towards the viewer standing over it. */
+internal const val TABLE_CARD_TURN_RADIANS = 0.61f
 
 /** While the search runs, its card floats this far ahead of the viewer and this far below the eyes. */
 internal const val SEARCH_CARD_DISTANCE_M = 0.9f
@@ -237,8 +240,8 @@ private fun ClaimLessonSurface(session: LessonSession) {
 }
 
 /**
- * The control card: on the table beside a lesson standing there, under a lesson that floats in front
- * of the viewer, and ahead of the viewer while the search runs.
+ * The control card: beside the lesson's left stand once the lesson stands somewhere, and ahead of the viewer
+ * while the search runs.
  */
 @Composable
 private fun StageControls(
@@ -249,10 +252,10 @@ private fun StageControls(
     onShowReceipt: () -> Unit,
 ) {
     var cardHeightM by remember { mutableFloatStateOf(0f) }
-    val cardPose = when {
-        rigPose == null -> search.origin?.let(::cardAhead)
-        status is PlacementStatus.Table -> cardBeside(rigPose, EXCHANGE_PAIR_FOOTPRINT, cardHeightM)
-        else -> cardBelow(rigPose, EXCHANGE_PAIR_FOOTPRINT, cardHeightM)
+    val cardPose = if (rigPose == null) {
+        search.origin?.let(::cardAhead)
+    } else {
+        cardBeside(rigPose, EXCHANGE_PAIR_FOOTPRINT, cardHeightM, cardTurn(status))
     }
     // The panel's content can outlive this composition's lambdas, so it reads its inputs as state.
     val currentStatus by rememberUpdatedState(status)
@@ -377,27 +380,27 @@ internal fun tableCue(viewer: PlacementPose, rig: PlacementPose): String {
 }
 
 /**
- * The card's pose beside the left stand, away from the pause stand's shelf: its right edge
- * [CARD_GAP_M] clear of the footprint's front-left corner, so the lesson never hides it, and turned
- * [CARD_TURN_RADIANS] towards the viewer.
+ * How far the card beside the lesson turns towards the viewer. Over a table it turns [TABLE_CARD_TURN_RADIANS]; a
+ * lesson floating in front of the viewer keeps it square, since turning would swing its far edge towards them and
+ * out of the default field of view.
  */
-internal fun cardBeside(rig: PlacementPose, footprint: Footprint, cardHeightM: Float): PlacementPose {
-    val halfWidth = CARD_WIDTH_M / 2
-    val centre = StagePoint(
-        x = -(footprint.widthM / 2 + CARD_GAP_M + halfWidth * cos(CARD_TURN_RADIANS)),
-        y = CARD_LIFT_M + cardHeightM / 2,
-        z = footprint.depthM / 2 + halfWidth * sin(CARD_TURN_RADIANS),
-    )
-    return PlacementPose(rig.toStage(centre), rig.yawRadians + CARD_TURN_RADIANS)
-}
+internal fun cardTurn(status: PlacementStatus): Float =
+    if (status is PlacementStatus.Table) TABLE_CARD_TURN_RADIANS else 0f
 
 /**
- * The card's pose under a lesson that floats in front of the viewer: centred, level with the
- * footprint's front edge and its top edge [CARD_LIFT_M] below the base. A floating lesson stands
- * close, so beside it the card would leave the default field of view; below, it covers nothing.
+ * The card's pose beside the left stand, away from the pause stand's shelf: its bottom right corner [CARD_GAP_M]
+ * left of the footprint's front-left corner and [CARD_LIFT_M] above the base, so for a viewer in front neither the
+ * tickets nor the books stand before it, and the card turned [turnRadians] towards the viewer about that corner.
  */
-internal fun cardBelow(rig: PlacementPose, footprint: Footprint, cardHeightM: Float): PlacementPose =
-    PlacementPose(rig.toStage(StagePoint(0f, -(CARD_LIFT_M + cardHeightM / 2), footprint.depthM / 2)), rig.yawRadians)
+internal fun cardBeside(rig: PlacementPose, footprint: Footprint, cardHeightM: Float, turnRadians: Float): PlacementPose {
+    val halfWidth = CARD_WIDTH_M / 2
+    val centre = StagePoint(
+        x = -(footprint.widthM / 2 + CARD_GAP_M + halfWidth * cos(turnRadians)),
+        y = CARD_LIFT_M + cardHeightM / 2,
+        z = footprint.depthM / 2 + halfWidth * sin(turnRadians),
+    )
+    return PlacementPose(rig.toStage(centre), rig.yawRadians + turnRadians)
+}
 
 /** The search card's pose: ahead of the viewer, a little below the eyes, facing them. */
 internal fun cardAhead(viewer: PlacementPose): PlacementPose =
@@ -594,7 +597,6 @@ private tailrec fun Context.findActivity(): ComponentActivity? = when (this) {
 @Composable
 private fun StagePanel(id: String, pose: PlacementPose?, scale: Float, content: @Composable () -> Unit) {
     val mount = remember { PanelMount(id) }
-    DisposableEffect(mount) { onDispose(mount::destroy) }
     val currentPose by rememberUpdatedState(pose)
     val currentScale by rememberUpdatedState(scale)
     SpatialView(
@@ -607,18 +609,15 @@ private fun StagePanel(id: String, pose: PlacementPose?, scale: Float, content: 
     )
 }
 
-/** Adds the SDK panel [id] to the view once it is ready, and moves it to each new pose. */
+/**
+ * Adds the SDK panel [id] to the view once it is ready, and moves it to each new pose. The view's own space is the
+ * Stage space the pair rig and the table planes use, so a pose goes in as it is: converted from the scene's world
+ * space instead, the panel lands away from the lesson it belongs beside.
+ */
 private class PanelMount(private val id: String) {
-    /** An untransformed sibling of the panel that converts Stage-space poses into the view's space. */
-    private val frame = Entity()
     private var panel: Entity? = null
-    private var added = false
 
     fun attach(content: SpatialViewContent, attachments: SpatialViewAttachments) {
-        if (!added) {
-            content.addEntity(frame)
-            added = true
-        }
         if (panel == null) panel = attachments.entity(id)?.also { content.addEntity(it) }
     }
 
@@ -626,15 +625,10 @@ private class PanelMount(private val id: String) {
         val panel = panel ?: return
         panel.enabled = pose != null
         if (pose == null) return
-        val position = Vector3(pose.position.x, pose.position.y, pose.position.z)
         panel.transform
-            .setPosition(frame.convertPositionFrom(position, null))
-            .setQuaternion(frame.convertRotationFrom(yawRotation(pose.yawRadians), null))
+            .setPosition(Vector3(pose.position.x, pose.position.y, pose.position.z))
+            .setQuaternion(yawRotation(pose.yawRadians))
             .setScaleVector(Vector3(scale, scale, scale))
-    }
-
-    fun destroy() {
-        frame.destroy()
     }
 }
 
