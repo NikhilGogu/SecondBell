@@ -8,8 +8,8 @@ import type { Reservation } from "./quota";
 /** The only route. The relay answers at the root of its origin; no proxy strips a path prefix for it. */
 const DESK_PATH = "/v1/desk";
 const NO_STORE = { "Cache-Control": "no-store" };
-/** JSON's media type, optionally declaring UTF-8, the only encoding JSON allows. */
-const JSON_MEDIA_TYPE = /^application\/json\s*(;\s*charset\s*=\s*"?utf-8"?\s*)?$/i;
+/** JSON's media type, optionally declaring UTF-8, the only encoding JSON allows: bare or quoted on both sides. */
+const JSON_MEDIA_TYPE = /^application\/json\s*(?:;\s*charset\s*=\s*(?:"utf-8"|utf-8)\s*)?$/i;
 
 /** Everything the relay ever logs: fixed codes, never text from a request, a reply or an exception. */
 type LogEvent =
@@ -80,7 +80,7 @@ function openOrStayClosed(openLive: () => LiveRelay | undefined): LiveRelay | un
  */
 async function readCardId(request: Request): Promise<string | undefined> {
   if (!JSON_MEDIA_TYPE.test(request.headers.get("Content-Type") ?? "")) return undefined;
-  const text = await readBoundedText(request, MAX_REQUEST_BYTES);
+  const text = await readBoundedText(request, MAX_REQUEST_BYTES).catch(() => undefined);
   if (text === undefined) return undefined;
   const parsed = parseDeskRequest(text);
   return parsed.ok ? parsed.value : undefined;

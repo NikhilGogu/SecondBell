@@ -48,9 +48,9 @@ relay address must therefore be the bare HTTPS origin with no path, such as
   may bill a call the relay stopped waiting for.
 - **Leases on attempts in flight.** The relay frees a call's slot as soon as the provider answers,
   with a desk or an error. After a timeout, or a failure that leaves the outcome unknown such as a
-  dropped connection, the slot stays taken until its lease expires, `PROVIDER_TIMEOUT_MS` plus 5 s
-  after the grant. This limits how many attempts the relay starts. It is not proof that Bedrock has
-  stopped computing a call the relay gave up on.
+  connection dropped before or during Bedrock's reply, the slot stays taken until its lease
+  expires, `PROVIDER_TIMEOUT_MS` plus 5 s after the grant. This limits how many attempts the relay
+  starts. It is not proof that Bedrock has stopped computing a call the relay gave up on.
 - **Hard caps in code.** Request 256 bytes; Bedrock request body under 4 KiB for every card (tested);
   output 256 tokens; Bedrock reply 16 KiB, counted in bytes before any parsing; desk 4 KiB; one
   attempt with no retries. Settings outside these ceilings are
