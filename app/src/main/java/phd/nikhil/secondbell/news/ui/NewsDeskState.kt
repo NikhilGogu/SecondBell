@@ -32,24 +32,24 @@ sealed interface LiveRequest {
 
     data class Waiting(val card: NewsCard) : LiveRequest
 
-    /** A valid Live desk that arrived once a wave had started, waiting for the learner to run it. */
+    /** A valid Live desk that a sell wave kept from landing by itself, waiting for the learner to run it. */
     data class Held(val run: NewsRun) : LiveRequest
 
     data class Failed(val card: NewsCard, val failure: LiveFailure) : LiveRequest
 }
 
 /**
- * One Live request as it was sent: its [number], the books it was asked against and how many sell
- * waves had started by then.
+ * One Live request as it was sent: its [number], the books it was asked against, how many sell waves
+ * had started by then and whether the learner was predicting.
  */
-private class LiveAsk(val number: Int, val runs: LessonRuns, val wavesStarted: Int)
+private class LiveAsk(val number: Int, val runs: LessonRuns, val wavesStarted: Int, val sentWhilePredicting: Boolean)
 
 /**
  * The news desk behind the Home card's News control. Choosing a card runs its recorded desk at once,
  * with no network, and closes the card list; Live is a separate request that each tap sends once. A
  * reply counts only for the newest request while the books still run what they ran when it was sent.
- * It lands at once only if the learner is predicting and no wave has started since, and otherwise
- * waits for the learner's tap.
+ * It lands at once only if it was sent while the learner was predicting and no wave has started
+ * since, and otherwise waits for the learner's tap.
  */
 @Stable
 class NewsDeskState(
@@ -118,7 +118,7 @@ class NewsDeskState(
         val card = currentRun?.card ?: return
         if (live is LiveRequest.Waiting) return
         dropRequest()
-        val ask = LiveAsk(requestNumber, session.runs, session.wavesStarted)
+        val ask = LiveAsk(requestNumber, session.runs, session.wavesStarted, session.phase == LessonPhase.Predicting)
         request = LiveRequest.Waiting(card)
         requestJob = scope.launch {
             val result = relay.requestDesk(card.id)
@@ -150,9 +150,12 @@ class NewsDeskState(
         }
     }
 
-    /** A "Try again" returns to predicting without undoing a wave, so the wave count settles it. */
+    /**
+     * Whether the learner has done nothing but predict since [ask] was sent. "Try again" returns to
+     * predicting without undoing a wave, so the phase now proves nothing on its own.
+     */
     private fun stillPredictingSince(ask: LiveAsk) =
-        session.phase == LessonPhase.Predicting && session.wavesStarted == ask.wavesStarted
+        ask.sentWhilePredicting && session.phase == LessonPhase.Predicting && session.wavesStarted == ask.wavesStarted
 
     private fun dropRequest() {
         requestNumber++

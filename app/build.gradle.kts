@@ -17,9 +17,10 @@ fun isHttpsOrigin(address: String): Boolean {
 // Live stays off unless the entrant approves a fixed HTTPS relay and builds with
 // -PsecondBellRelayUrl=https://<relay host>. Without it the app has no relay and makes no network calls.
 val relayOrigin: String = providers.gradleProperty("secondBellRelayUrl").getOrElse("")
+// The message leaves the rejected value out of the build log, since a mistyped address can carry a token.
 require(relayOrigin.isEmpty() || isHttpsOrigin(relayOrigin)) {
     "secondBellRelayUrl must be an https:// origin with an optional port and no path, " +
-        "such as https://relay.example.com or https://relay.example.com:8443, but was \"$relayOrigin\""
+        "such as https://relay.example.com or https://relay.example.com:8443"
 }
 
 android {

@@ -1,12 +1,15 @@
 package phd.nikhil.secondbell.news.ui
 
+import androidx.compose.runtime.BroadcastFrameClock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.job
 import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
@@ -15,11 +18,13 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import phd.nikhil.secondbell.content.LESSON_END_MS
 import phd.nikhil.secondbell.content.Lesson
 import phd.nikhil.secondbell.content.LessonPhase
 import phd.nikhil.secondbell.content.LessonSession
 import phd.nikhil.secondbell.content.NewsRun
 import phd.nikhil.secondbell.content.PriceMove
+import phd.nikhil.secondbell.content.stage.LessonSurface
 import phd.nikhil.secondbell.market.lessonOrders
 import phd.nikhil.secondbell.news.DeskSource
 import phd.nikhil.secondbell.news.NewsCard
@@ -227,6 +232,14 @@ class NewsDeskStateTest {
     }
 
     @Test
+    fun `a Live request sent during a sell wave still waits for a tap after a Try again`() =
+        assertTryAgainHoldsReplyToRequestSentIn(LessonPhase.Playing)
+
+    @Test
+    fun `a Live request sent on the result screen still waits for a tap after a Try again`() =
+        assertTryAgainHoldsReplyToRequestSentIn(LessonPhase.Finished)
+
+    @Test
     fun `a late failure from a stopped request leaves the next request waiting`() = runBlocking {
         var requests = 0
         val desk = deskState(
@@ -291,6 +304,28 @@ class NewsDeskStateTest {
         assertEquals(LiveRequest.None, desk.live)
     }
 
+    /** "Try again" returns to predicting with no new wave, which must not let a reply asked for after the wave land. */
+    private fun assertTryAgainHoldsReplyToRequestSentIn(phase: LessonPhase) = runBlocking {
+        val reply = CompletableDeferred<RelayResponse>()
+        val desk = deskState(FakeTransport { reply.await() })
+        desk.chooseCard(HARBOUR)
+        session.predict(PriceMove.Higher)
+        session.startSellWave()
+        if (phase == LessonPhase.Finished) finishSellWave()
+        assertEquals(phase, session.phase)
+
+        desk.askLive()
+        yield()
+        session.restart()
+        val replayed = session.runs
+        reply.complete(RelayResponse(200, LIVE_HARBOUR_BYTES))
+        awaitRequests()
+
+        assertSame(replayed, session.runs)
+        assertEquals(LessonPhase.Predicting, session.phase)
+        assertEquals(LiveRequest.Held(liveHarbour), desk.live)
+    }
+
     private fun assertFailureKeepsLesson(expected: LiveFailure, reply: suspend () -> RelayResponse) = runBlocking {
         val desk = deskState(FakeTransport(reply))
         desk.chooseCard(HARBOUR)
@@ -315,6 +350,17 @@ class NewsDeskStateTest {
 
     private fun recorded(card: NewsCard) =
         NewsRun(card, DeskSource.RECORDED, newsDesk.ordersFor(newsDesk.recorded(card.id)))
+
+    /** Plays the sell wave under way to its end on a frame clock the test drives. */
+    private suspend fun CoroutineScope.finishSellWave() {
+        val generation = checkNotNull(session.playbackGenerationFor(LessonSurface.HOME_VOLUME))
+        val frames = BroadcastFrameClock()
+        val playback = launch(frames, start = CoroutineStart.UNDISPATCHED) { session.play(generation, onReopen = {}) }
+        frames.sendFrame(0L)
+        yield()
+        frames.sendFrame(LESSON_END_MS * 1_000_000)
+        playback.join()
+    }
 
     /** Lets every request the desk launched on the test's scope finish. */
     private suspend fun awaitRequests() = currentCoroutineContext().job.children.toList().joinAll()

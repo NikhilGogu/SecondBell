@@ -6,6 +6,8 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
+import java.net.URI
+import java.net.URISyntaxException
 import java.net.URL
 import javax.net.ssl.HttpsURLConnection
 
@@ -21,14 +23,13 @@ private const val DESK_PATH = "/v1/desk"
  * a socket.
  */
 class HttpsDeskTransport(relayOrigin: String) : DeskTransport {
-    private val endpoint = URL("$relayOrigin$DESK_PATH")
-
     init {
-        val originOnly = endpoint.path == DESK_PATH && endpoint.query == null && endpoint.userInfo == null
-        require(endpoint.protocol == "https" && originOnly) {
-            "The relay must be an https:// origin with no path, query or user name"
+        require(isHttpsOrigin(relayOrigin)) {
+            "The relay must be an https:// origin with a host and no path, query, fragment or user name"
         }
     }
+
+    private val endpoint = URL("$relayOrigin$DESK_PATH")
 
     override suspend fun post(body: ByteArray, readLimit: Int): RelayResponse = withContext(Dispatchers.IO) {
         val connection = endpoint.openConnection() as HttpsURLConnection
@@ -46,6 +47,20 @@ class HttpsDeskTransport(relayOrigin: String) : DeskTransport {
             disconnectOnCancel.cancel()
         }
     }
+}
+
+/**
+ * True for `https://host` or `https://host:port` and nothing more, checked before the desk path is
+ * appended so that no path, query or fragment of the caller's can take the appended path over.
+ */
+private fun isHttpsOrigin(address: String): Boolean {
+    val uri = try {
+        URI(address)
+    } catch (e: URISyntaxException) {
+        return false
+    }
+    return uri.scheme == "https" && !uri.host.isNullOrEmpty() && uri.rawUserInfo == null &&
+        uri.rawPath.isNullOrEmpty() && uri.rawQuery == null && uri.rawFragment == null
 }
 
 private fun HttpsURLConnection.exchange(body: ByteArray, readLimit: Int): RelayResponse {
