@@ -21,15 +21,14 @@ import com.pico.spatial.ui.design.ToggleButton
 import com.pico.spatial.ui.foundation.material.backgroundMaterial
 import com.pico.spatial.ui.platform.LocalAudioEffectPlayer
 import com.pico.spatial.ui.platform.SpatialSoundEffect
-import com.pico.spatial.ui.platform.containers.LocalSpatialNavigator
 import phd.nikhil.secondbell.market.Rule
 
 private const val TIME_SCALE_NOTE = "Time is compressed: the five second pause stands for minutes in a real market."
 
+/** The two exchanges and the lesson controls. [onShowReceipt] asks for the receipt window. */
 @Composable
-fun HomeVolume() {
+fun HomeVolume(onShowReceipt: () -> Unit) {
     val session = LocalLessonSession.current
-    val navigator = LocalSpatialNavigator.current
     SellWavePlayback(session)
     Column(
         modifier = Modifier.fillMaxSize().padding(24.dp),
@@ -45,14 +44,15 @@ fun HomeVolume() {
             onSelect = { orderId ->
                 if (session.canInspect) {
                     session.select(orderId)
-                    navigator.openReceipts()
+                    onShowReceipt()
                 }
             },
             modifier = Modifier.fillMaxWidth().weight(1f),
+            canInspect = session.canInspect,
         )
         LessonControls(
             session = session,
-            onShowReceipt = { navigator.openReceipts() },
+            onShowReceipt = onShowReceipt,
             modifier = Modifier.fillMaxWidth(),
         )
     }

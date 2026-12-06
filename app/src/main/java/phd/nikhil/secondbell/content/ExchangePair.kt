@@ -2,6 +2,7 @@ package phd.nikhil.secondbell.content
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,7 +11,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -22,10 +22,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -40,12 +45,10 @@ import com.pico.spatial.core.ecs.resource.PhysicallyBasedMaterial
 import com.pico.spatial.core.math.Color4
 import com.pico.spatial.core.math.Vector3
 import com.pico.spatial.ui.design.Text
-import com.pico.spatial.ui.foundation.content.AttachmentPanelStyle
 import com.pico.spatial.ui.foundation.content.SpatialView
 import com.pico.spatial.ui.foundation.content.SpatialViewAttachments
 import com.pico.spatial.ui.platform.LengthUnit
 import com.pico.spatial.ui.platform.LocalPhysicalLengthConverter
-import com.pico.spatial.ui.platform.Material
 import phd.nikhil.secondbell.market.OrderIntent
 import phd.nikhil.secondbell.market.Rule
 import phd.nikhil.secondbell.market.RunResult
@@ -57,12 +60,18 @@ import kotlin.math.roundToInt
 private val TicketIds = (1..8).toList() + listOf(106, 108)
 
 /**
+ * Shares that fill a whole depth bar: Bid9's 2,000, the deepest level in either lesson. Both books
+ * share this scale, so bars compare across exchanges and none is clipped.
+ */
+internal const val DEPTH_FULL_SCALE_SHARES = 2_000
+
+/**
  * Two miniature exchanges fed the same orders, side by side: one keeps trading, the other pauses
- * and reopens with an auction. Each shows only what has happened by [elapsedMs]. The ten tickets in
- * front are pinch targets: picking one calls [onSelect] with its order ID, and both exchanges then
- * mark that trader.
+ * and reopens with an auction. Each shows only what has happened by [elapsedMs]. While [canInspect]
+ * is true, each of the ten tickets in front is an "Inspect" button: pinching it calls [onSelect] with
+ * its order ID, whether or not it is already selected, and both exchanges then follow that trader.
  *
- * The scene is laid out for 920 x 600 dp and scales down to fit the size [modifier] gives it.
+ * The scene is laid out for 920 x 616 dp and scales down to fit the size [modifier] gives it.
  */
 @Composable
 fun ExchangePair(
@@ -73,12 +82,16 @@ fun ExchangePair(
     selectedId: Int,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    canInspect: Boolean = true,
 ) {
     val ordersById = remember(orders) { orders.associateBy { it.id } }
-    val keepBook = remember(orders, keep, elapsedMs) { projectBook(orders, keep, elapsedMs) }
-    val pauseBook = remember(orders, pause, elapsedMs) { projectBook(orders, pause, elapsedMs) }
-    // Panels and entities read the frame through this state, so a recomposition never leaves them stale.
-    val frame by rememberUpdatedState(PairFrame(keepBook, pauseBook, ordersById, selectedId))
+    val keepBook = rememberBookAt(orders, keep, elapsedMs)
+    val pauseBook = rememberBookAt(orders, pause, elapsedMs)
+    // Panels and entities read the frame through this state, so a recomposition never leaves them
+    // stale. It stays equal between market events, so the frames in between cost nothing.
+    val frame by rememberUpdatedState(PairFrame(keepBook, pauseBook, ordersById, selectedId, canInspect))
+    // Only the pause countdown reads the clock on every frame.
+    val clock by rememberUpdatedState(elapsedMs)
     val currentOnSelect by rememberUpdatedState(onSelect)
 
     val metersPerDp = LocalPhysicalLengthConverter.current.dpToLength(1.dp, LengthUnit.Meters)
@@ -98,10 +111,10 @@ fun ExchangePair(
         },
         attachments = {
             for (rule in Rule.entries) {
-                AttachmentPanel(PanelId.Header(rule), style = GlassPanel) {
-                    StandHeader(rule, frame.bookFor(rule), frame.selectedOrder)
+                AttachmentPanel(PanelId.Header(rule)) {
+                    StandHeader(rule, frame.bookFor(rule), elapsedMs = { clock })
                 }
-                AttachmentPanel(PanelId.Ladder(rule), style = GlassPanel) {
+                AttachmentPanel(PanelId.Ladder(rule)) {
                     LadderPanel(frame.bookFor(rule), frame.orders, frame.selectedId)
                 }
             }
@@ -111,7 +124,8 @@ fun ExchangePair(
                         TicketCard(
                             order = order,
                             selected = id == frame.selectedId,
-                            onClick = { currentOnSelect(id) },
+                            enabled = frame.canInspect,
+                            onInspect = { currentOnSelect(id) },
                         )
                     }
                 }
@@ -125,15 +139,21 @@ fun ExchangePair(
     )
 }
 
-/** Everything both exchanges show at one moment. */
+/** Folds [run] again only when [elapsedMs] reaches another of its events, not on every frame. */
+@Composable
+private fun rememberBookAt(orders: List<OrderIntent>, run: RunResult, elapsedMs: Long): BookSnapshot {
+    val eventCount = run.eventCountAt(elapsedMs)
+    return remember(orders, run, eventCount) { projectBook(orders, run, elapsedMs) }
+}
+
+/** Everything both exchanges show at one moment, and whether their tickets can be inspected yet. */
 private data class PairFrame(
     val keep: BookSnapshot,
     val pause: BookSnapshot,
     val orders: Map<Int, OrderIntent>,
     val selectedId: Int,
+    val canInspect: Boolean,
 ) {
-    val selectedOrder: OrderIntent? get() = orders[selectedId]
-
     fun bookFor(rule: Rule): BookSnapshot = when (rule) {
         Rule.KEEP_TRADING -> keep
         Rule.PAUSE_AND_REOPEN -> pause
@@ -146,44 +166,57 @@ private sealed interface PanelId {
     data class Ticket(val orderId: Int) : PanelId
 }
 
+/** A point or a size in the dp layout. It becomes meters only when it reaches the scene. */
+private data class Dp3(val x: Dp, val y: Dp, val z: Dp)
+
 // Scene layout in dp around the centre of the SpatialView: +x right, +y up, +z towards the viewer.
+// From the top: each stand's header, then its ladder (asks, auction gap, bids, follow row), then the
+// shared ticket rail in front.
 private val CanvasWidth = 920.dp
-private val CanvasHeight = 600.dp
-private val StandWidth = 420.dp
+private val CanvasHeight = 616.dp
+private val StandWidth = 440.dp
 private val StandCenterX = 232.dp
-private val HeaderY = 235.dp
-private val RowHeight = 26.dp
-private val MidGap = 36.dp
+private val HeaderHeight = 136.dp
+private val PanelGap = 6.dp
+private val RowHeight = 24.dp
+private val MidGap = 40.dp
+private val FollowRowHeight = 32.dp
 private const val AskRows = 3
 private const val BidRows = 9
-private val LadderMidY = 64.dp
-private val LadderPanelY = LadderMidY + RowHeight * ((AskRows - BidRows) / 2f)
+private val LadderHeight = RowHeight * (AskRows + BidRows) + MidGap + FollowRowHeight
+private val HeaderY = CanvasHeight / 2 - HeaderHeight / 2
+private val LadderTop = CanvasHeight / 2 - HeaderHeight - PanelGap
+private val LadderBottom = LadderTop - LadderHeight
+private val LadderPanelY = LadderTop - LadderHeight / 2
+private val LadderMidY = LadderTop - RowHeight * AskRows - MidGap / 2
+private val FollowRowY = LadderBottom + FollowRowHeight / 2
 private val TextColumnWidth = 186.dp
 private val BarStartX = -StandWidth / 2 + TextColumnWidth + 6.dp
 private val MaxBarLength = 220.dp
 private val MinBarLength = 4.dp
-private const val FullScaleShares = 1000
 private val BarHeight = 18.dp
 private val BarDepth = 18.dp
 private val BarZ = 11.dp
 private val QueueZ = 40.dp
 private val QueueBlockHeight = 20.dp
 private val QueueBlockDepth = 20.dp
-private val QueueDpPerShare = 0.1.dp
 private val QueueGap = 4.dp
 private const val QueueSlots = 8
-private val MarkerSize = 14.dp
+private val MarkerSize = Dp3(14.dp, 14.dp, 14.dp)
 private val MarkerGap = 14.dp
-private val PlinthCenter = Dp3(0.dp, -196.dp, 40.dp)
-private val PlinthSize = Dp3(440.dp, 8.dp, 120.dp)
+
+/** Where the follow row keeps a filled order's outcome: right of its status text, apart from live depth. */
+private val OutcomeX = 130.dp
+private val OutcomeSize = Dp3(28.dp, BarHeight, BarDepth)
+private val OutcomeCenter = Dp3(OutcomeX + OutcomeSize.x / 2, FollowRowY, BarZ)
+private val OutcomeMarkerAt = Dp3(OutcomeX + OutcomeSize.x + MarkerGap, FollowRowY, BarZ)
+private val PlinthSize = Dp3(StandWidth, 8.dp, 120.dp)
+private val PlinthCenter = Dp3(0.dp, LadderBottom - 6.dp, 40.dp)
 private val TicketWidth = 86.dp
 private val TicketHeight = 104.dp
 private val TicketGap = 6.dp
-private val TicketRailY = -248.dp
+private val TicketRailY = -CanvasHeight / 2 + TicketHeight / 2
 private val TicketRailZ = 110.dp
-
-/** A point or a size in the dp layout. It becomes meters only when it reaches the scene. */
-private data class Dp3(val x: Dp, val y: Dp, val z: Dp)
 
 private fun standX(rule: Rule): Dp = when (rule) {
     Rule.KEEP_TRADING -> -StandCenterX
@@ -197,8 +230,10 @@ private fun bidRowY(slot: Int): Dp = LadderMidY - MidGap / 2 - RowHeight * (slot
 
 private fun ticketX(index: Int): Dp = (TicketWidth + TicketGap) * (index - (TicketIds.size - 1) / 2f)
 
-private fun barLength(qty: Int): Dp =
-    (MaxBarLength * (qty.toFloat() / FullScaleShares)).coerceIn(MinBarLength, MaxBarLength)
+/** Depth bars and queue blocks share one length per share. */
+private fun sharesLength(qty: Int): Dp = MaxBarLength * (qty.toFloat() / DEPTH_FULL_SCALE_SHARES)
+
+private fun barLength(qty: Int): Dp = sharesLength(qty).coerceAtLeast(MinBarLength)
 
 private val PanelLayout: Map<PanelId, Dp3> = buildMap {
     for (rule in Rule.entries) {
@@ -217,12 +252,16 @@ private val TradingColor = Color(0xFF8BD69B)
 private val PausedColor = Color(0xFFFF8A65)
 private val ReopenedColor = Color(0xFF7FB8F5)
 private val PlinthColor = Color(0xFF3A4350)
+
+/** Dark and nearly opaque, so the light text on the books keeps its contrast in any room. */
+private val PanelSurface = Color(0xF2161D23)
+private val PanelShape = RoundedCornerShape(20.dp)
+private val DividerColor = Color(0x40FFFFFF)
 private val TicketColor = Color(0xE6263238)
 private val TicketEdge = Color(0x66FFFFFF)
 private val TagColor = Color(0x33FFFFFF)
 private val SubtleText = Color(0xFFD5DDE2)
 private val Ink = Color(0xFF1C1B1F)
-private val GlassPanel = AttachmentPanelStyle(backgroundMaterial = Material.Regular, cornerRadius = 20.dp)
 
 /** The 3D half of the pair. It is built once; time and selection only move, hide and recolour it. */
 private class PairScene(private val metersPerDp: Float) {
@@ -238,6 +277,9 @@ private class PairScene(private val metersPerDp: Float) {
     private val panels = mutableMapOf<PanelId, Entity>()
     private var attached = false
 
+    /** The fit scale the scene and panels were last laid out at, or null before the first layout. */
+    private var layoutScale: Float? = null
+
     /** Adds the scene and whichever attachment panels are ready. Safe to call on every update. */
     fun attach(content: SpatialViewContent, attachments: SpatialViewAttachments) {
         if (!attached) {
@@ -249,20 +291,30 @@ private class PairScene(private val metersPerDp: Float) {
             val panel = attachments.entity(id) ?: continue
             content.addEntity(panel)
             panels[id] = panel
+            layoutScale?.let { place(id, panel, it) }
         }
     }
 
+    /** Rescales only after a resize; the stands then move only the parts whose place or colour changed. */
     fun show(frame: PairFrame, fitScale: Float) {
-        val scale = Vector3(fitScale, fitScale, fitScale)
-        root.transform.setScaleVector(scale)
-        for ((id, panel) in panels) {
-            panel.transform.setPosition(PanelLayout.getValue(id).toMeters(fitScale)).setScaleVector(scale)
-        }
+        if (fitScale != layoutScale) scaleTo(fitScale)
         for ((rule, stand) in stands) stand.show(frame.bookFor(rule), frame.selectedId)
     }
 
     fun destroy() {
         root.destroy()
+    }
+
+    private fun scaleTo(fitScale: Float) {
+        layoutScale = fitScale
+        root.transform.setScaleVector(Vector3(fitScale, fitScale, fitScale))
+        for ((id, panel) in panels) place(id, panel, fitScale)
+    }
+
+    private fun place(id: PanelId, panel: Entity, fitScale: Float) {
+        panel.transform
+            .setPosition(PanelLayout.getValue(id).toMeters(fitScale))
+            .setScaleVector(Vector3(fitScale, fitScale, fitScale))
     }
 
     private fun Dp3.toMeters(scale: Float = 1f): Vector3 {
@@ -272,20 +324,26 @@ private class PairScene(private val metersPerDp: Float) {
 
     private fun materialFor(side: Side) = if (side == Side.BUY) buyMaterial else sellMaterial
 
-    /** One exchange: depth bars over a plinth, a queue shelf in the gap, and a marker for the selection. */
+    /**
+     * One exchange: depth bars over a plinth, a queue shelf in the gap, an outcome slot in the follow
+     * row, and a marker for the selected order.
+     */
     private inner class Stand(centerX: Dp) {
         private val origin = Entity()
         private val askBars = List(AskRows) { Block(unitBox, sellMaterial) }
         private val bidBars = List(BidRows) { Block(unitBox, buyMaterial) }
         private val queueBlocks = List(QueueSlots) { Block(unitBox, sellMaterial) }
+        private val outcomeBlock = Block(unitBox, selectedMaterial)
         private val marker = Block(unitSphere, markerMaterial)
 
         init {
             root.addChild(origin)
             origin.transform.setPosition(Dp3(centerX, 0.dp, 0.dp).toMeters())
             val plinth = Block(unitBox, plinthMaterial)
-            plinth.show(PlinthCenter.toMeters(), PlinthSize.toMeters(), plinthMaterial)
-            for (block in askBars + bidBars + queueBlocks + marker + plinth) origin.addChild(block.entity)
+            plinth.show(PlinthCenter, PlinthSize, plinthMaterial)
+            for (block in askBars + bidBars + queueBlocks + outcomeBlock + marker + plinth) {
+                origin.addChild(block.entity)
+            }
         }
 
         fun show(book: BookSnapshot, selectedId: Int) {
@@ -293,12 +351,9 @@ private class PairScene(private val metersPerDp: Float) {
             val onAsks = showLevels(book.asks, Side.SELL, askBars, ::askRowY, selectedId)
             val onBids = showLevels(book.bids, Side.BUY, bidBars, ::bidRowY, selectedId)
             val inQueue = showQueue(book.queued, selectedId)
-            val selectedAt = onAsks ?: onBids ?: inQueue
-            if (selectedAt == null) {
-                marker.hide()
-            } else {
-                marker.show(selectedAt, Dp3(MarkerSize, MarkerSize, MarkerSize).toMeters(), markerMaterial)
-            }
+            val inOutcome = showOutcome(book.progress[selectedId])
+            val selectedAt = onAsks ?: onBids ?: inQueue ?: inOutcome
+            if (selectedAt == null) marker.hide() else marker.show(selectedAt, MarkerSize, markerMaterial)
         }
 
         /** Lays one side of the book on its bars and returns where the selected order rests, if it does. */
@@ -308,8 +363,8 @@ private class PairScene(private val metersPerDp: Float) {
             bars: List<Block>,
             rowY: (Int) -> Dp,
             selectedId: Int,
-        ): Vector3? {
-            var selectedAt: Vector3? = null
+        ): Dp3? {
+            var selectedAt: Dp3? = null
             for ((slot, bar) in bars.withIndex()) {
                 val level = levels.getOrNull(slot)
                 if (level == null) {
@@ -319,18 +374,18 @@ private class PairScene(private val metersPerDp: Float) {
                 val length = barLength(level.qty)
                 val isSelected = selectedId in level.orderIds
                 bar.show(
-                    center = Dp3(BarStartX + length / 2, rowY(slot), BarZ).toMeters(),
-                    size = Dp3(length, BarHeight, BarDepth).toMeters(),
+                    center = Dp3(BarStartX + length / 2, rowY(slot), BarZ),
+                    size = Dp3(length, BarHeight, BarDepth),
                     material = if (isSelected) selectedMaterial else materialFor(side),
                 )
-                if (isSelected) selectedAt = Dp3(BarStartX + length + MarkerGap, rowY(slot), BarZ).toMeters()
+                if (isSelected) selectedAt = Dp3(BarStartX + length + MarkerGap, rowY(slot), BarZ)
             }
             return selectedAt
         }
 
         /** Queued orders wait in the gap between bids and asks, each block as wide as its shares. */
-        private fun showQueue(queued: List<QueuedShares>, selectedId: Int): Vector3? {
-            var selectedAt: Vector3? = null
+        private fun showQueue(queued: List<QueuedShares>, selectedId: Int): Dp3? {
+            var selectedAt: Dp3? = null
             var left = BarStartX
             for ((slot, block) in queueBlocks.withIndex()) {
                 val shares = queued.getOrNull(slot)
@@ -338,20 +393,28 @@ private class PairScene(private val metersPerDp: Float) {
                     block.hide()
                     continue
                 }
-                val width = QueueDpPerShare * shares.qty
+                val width = sharesLength(shares.qty)
                 val centerX = left + width / 2
                 val isSelected = shares.orderId == selectedId
                 block.show(
-                    center = Dp3(centerX, LadderMidY, QueueZ).toMeters(),
-                    size = Dp3(width, QueueBlockHeight, QueueBlockDepth).toMeters(),
+                    center = Dp3(centerX, LadderMidY, QueueZ),
+                    size = Dp3(width, QueueBlockHeight, QueueBlockDepth),
                     material = if (isSelected) selectedMaterial else materialFor(shares.side),
                 )
-                if (isSelected) {
-                    selectedAt = Dp3(centerX, LadderMidY + QueueBlockHeight / 2 + MarkerGap, QueueZ).toMeters()
-                }
+                if (isSelected) selectedAt = Dp3(centerX, LadderMidY + QueueBlockHeight / 2 + MarkerGap, QueueZ)
                 left += width + QueueGap
             }
             return selectedAt
+        }
+
+        /** Once the selected order has filled and left the book, its fill stays marked in the outcome slot. */
+        private fun showOutcome(progress: OrderProgress?): Dp3? {
+            if (progress == null || !progress.hasFilledAndLeft) {
+                outcomeBlock.hide()
+                return null
+            }
+            outcomeBlock.show(OutcomeCenter, OutcomeSize, selectedMaterial)
+            return OutcomeMarkerAt
         }
     }
 
@@ -362,10 +425,16 @@ private class PairScene(private val metersPerDp: Float) {
             enabled = false
         }
         private var visible = false
+        private var shownCenter: Dp3? = null
+        private var shownSize: Dp3? = null
 
-        fun show(center: Vector3, size: Vector3, material: PhysicallyBasedMaterial) {
+        fun show(center: Dp3, size: Dp3, material: PhysicallyBasedMaterial) {
             setVisible(true)
-            entity.transform.setPosition(center).setScaleVector(size)
+            if (center != shownCenter || size != shownSize) {
+                entity.transform.setPosition(center.toMeters()).setScaleVector(size.toMeters())
+                shownCenter = center
+                shownSize = size
+            }
             if (material !== currentMaterial) {
                 checkNotNull(entity.components[ModelComponent::class.java]).materials[0] = material
                 currentMaterial = material
@@ -391,35 +460,30 @@ private fun litMaterial(color: Color): PhysicallyBasedMaterial =
         setBaseColor(Color4(color.red, color.green, color.blue, color.alpha))
     }
 
+/** The rule, its phase and why prices move the way they do. [elapsedMs] is read only for the countdown. */
 @Composable
-private fun StandHeader(rule: Rule, book: BookSnapshot, selected: OrderIntent?) {
+private fun StandHeader(rule: Rule, book: BookSnapshot, elapsedMs: () -> Long) {
     Column(
-        modifier = Modifier.width(StandWidth).padding(horizontal = 20.dp, vertical = 12.dp),
+        modifier = Modifier
+            .size(StandWidth, HeaderHeight)
+            .background(PanelSurface, PanelShape)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = rule.title,
                 color = Color.White,
-                fontSize = 22.sp,
+                fontSize = 24.sp,
+                lineHeight = 30.sp,
                 fontWeight = FontWeight.Bold,
+                maxLines = 1,
                 modifier = Modifier.weight(1f),
             )
             PhaseChip(book.phase)
         }
-        DetailText(phaseLine(rule, book.phase))
-        DetailText(lastTradeLine(book.lastTrade))
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            if (selected == null) {
-                DetailText("Pinch a ticket below to follow one trader")
-            } else {
-                TraderTag(selected.trader, selected = true)
-                DetailText(selectedStatus(selected, book.progress[selected.id]))
-            }
-        }
+        for (line in phaseLines(rule, book.phase, elapsedMs)) Caption(line, Color.White)
+        Caption(lastTradeLine(book.lastTrade), SubtleText)
     }
 }
 
@@ -433,7 +497,8 @@ private fun PhaseChip(phase: TradingPhase) {
     Text(
         text = label,
         color = Ink,
-        fontSize = 14.sp,
+        fontSize = 16.sp,
+        lineHeight = 20.sp,
         fontWeight = FontWeight.Bold,
         modifier = Modifier
             .background(color, RoundedCornerShape(50))
@@ -441,9 +506,17 @@ private fun PhaseChip(phase: TradingPhase) {
     )
 }
 
+/** Explanatory text: large enough to read at the fitted scale, and worded to fit in two lines. */
 @Composable
-private fun DetailText(text: String) {
-    Text(text = text, color = SubtleText, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+private fun Caption(text: String, color: Color) {
+    Text(
+        text = text,
+        color = color,
+        fontSize = 18.sp,
+        lineHeight = 22.sp,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+    )
 }
 
 @Composable
@@ -451,7 +524,7 @@ private fun TraderTag(name: String, selected: Boolean) {
     Text(
         text = name,
         color = if (selected) Ink else Color.White,
-        fontSize = 13.sp,
+        fontSize = 14.sp,
         fontWeight = FontWeight.Bold,
         maxLines = 1,
         modifier = Modifier
@@ -460,13 +533,17 @@ private fun TraderTag(name: String, selected: Boolean) {
     )
 }
 
-/** Rows line up with the 3D bars in front: asks above the gap, bids below, best prices nearest it. */
+/**
+ * Rows line up with the 3D bars in front: asks above the gap, bids below, best prices nearest it.
+ * The follow row under the bids belongs to the selected trader.
+ */
 @Composable
 private fun LadderPanel(book: BookSnapshot, orders: Map<Int, OrderIntent>, selectedId: Int) {
-    Column(Modifier.width(StandWidth)) {
+    Column(Modifier.width(StandWidth).background(PanelSurface, PanelShape)) {
         for (slot in AskRows - 1 downTo 0) LadderRow(Side.SELL, book.asks.getOrNull(slot), orders, selectedId)
         QueueRow(book.queued)
         for (slot in 0 until BidRows) LadderRow(Side.BUY, book.bids.getOrNull(slot), orders, selectedId)
+        FollowRow(orders[selectedId], book.progress[selectedId])
     }
 }
 
@@ -514,17 +591,47 @@ private fun QueueRow(queued: List<QueuedShares>) {
             val selling = queued.filter { it.side == Side.SELL }.sumOf { it.qty }
             val buying = queued.filter { it.side == Side.BUY }.sumOf { it.qty }
             Text(
-                text = "Waiting for the auction\nSell $selling, buy $buying",
+                text = "Auction queue\nSell $selling, buy $buying",
                 color = Color.White,
-                fontSize = 12.sp,
-                lineHeight = 15.sp,
+                fontSize = 15.sp,
+                lineHeight = 18.sp,
             )
         }
     }
 }
 
+/** What the followed trader has on this exchange. Its outcome slot is on the right, in front. */
 @Composable
-private fun TicketCard(order: OrderIntent, selected: Boolean, onClick: () -> Unit) {
+private fun FollowRow(order: OrderIntent?, progress: OrderProgress?) {
+    Row(
+        modifier = Modifier
+            .size(StandWidth, FollowRowHeight)
+            .drawBehind { drawLine(DividerColor, Offset.Zero, Offset(size.width, 0f), strokeWidth = 1.dp.toPx()) }
+            .padding(start = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (order == null) {
+            Caption("Pinch a ticket to follow a trader", SubtleText)
+        } else {
+            TraderTag(order.trader, selected = true)
+            Text(
+                text = followStatus(order, progress),
+                color = Color.White,
+                fontSize = 18.sp,
+                lineHeight = 22.sp,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+/**
+ * One trader's order, which is an "Inspect" button while [enabled]. The selected ticket can be
+ * inspected too, so selection is its state rather than a radio button that offers no action.
+ */
+@Composable
+private fun TicketCard(order: OrderIntent, selected: Boolean, enabled: Boolean, onInspect: () -> Unit) {
     val shape = RoundedCornerShape(16.dp)
     val ink = if (selected) Ink else Color.White
     Column(
@@ -533,7 +640,11 @@ private fun TicketCard(order: OrderIntent, selected: Boolean, onClick: () -> Uni
             .clip(shape)
             .background(if (selected) SelectedColor else TicketColor)
             .border(if (selected) 3.dp else 1.dp, if (selected) Color.White else TicketEdge, shape)
-            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onInspect)
+            .semantics {
+                contentDescription = "Inspect ${order.trader}"
+                stateDescription = if (selected) "Selected" else "Not selected"
+            }
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
@@ -563,31 +674,35 @@ private fun formatSeconds(ms: Long) = "${ms / 1000}.${ms % 1000 / 100} s"
 /** Rounds up, so the countdown never reads 0.0 s while trading is still paused. */
 private fun formatCountdown(ms: Long) = formatSeconds((ms + 99) / 100 * 100)
 
-private fun phaseLine(rule: Rule, phase: TradingPhase): String = when (phase) {
-    TradingPhase.Continuous -> when (rule) {
-        Rule.KEEP_TRADING -> "Every order trades the moment it arrives"
-        Rule.PAUSE_AND_REOPEN -> "Trading. A big price jump pauses it"
-    }
-    is TradingPhase.Paused ->
-        "Paused, reopens in ${formatCountdown(phase.remainingMs)}. " +
-            "Allowed ${formatPrice(phase.bandLow)} to ${formatPrice(phase.bandHigh)}"
-    is TradingPhase.Reopened ->
-        "Reopened at ${formatSeconds(phase.atMs)}: " +
-            "auction traded ${phase.volume} at ${formatPrice(phase.price)}"
+/** Header captions, worded so that with the last trade they never need more than three lines. */
+private fun phaseLines(rule: Rule, phase: TradingPhase, elapsedMs: () -> Long): List<String> = when (phase) {
+    TradingPhase.Continuous -> listOf(
+        when (rule) {
+            Rule.KEEP_TRADING -> "Orders match on arrival if an opposite order is available"
+            Rule.PAUSE_AND_REOPEN -> "Orders match on arrival until a big price jump pauses trading"
+        },
+    )
+    is TradingPhase.Paused -> listOf(
+        "Reopening auction in ${formatCountdown(phase.remainingMsAt(elapsedMs()))}",
+        "Continuous-trading band: ${formatPrice(phase.bandLow)} to ${formatPrice(phase.bandHigh)}",
+    )
+    is TradingPhase.Reopened -> listOf(
+        "Auction at ${formatSeconds(phase.atMs)}: ${phase.volume} traded at ${formatPrice(phase.price)}",
+    )
 }
 
 private fun lastTradeLine(trade: Traded?): String {
     if (trade == null) return "No trades yet"
-    val where = if (trade.inAuction) " in the auction" else ""
-    return "Last trade, at ${formatSeconds(trade.atMs)}: ${trade.qty} at ${formatPrice(trade.price)}$where"
+    val auction = if (trade.inAuction) " (auction)" else ""
+    return "Last trade at ${formatSeconds(trade.atMs)}: ${trade.qty} at ${formatPrice(trade.price)}$auction"
 }
 
-private fun selectedStatus(order: OrderIntent, progress: OrderProgress?): String {
+private fun followStatus(order: OrderIntent, progress: OrderProgress?): String {
     val pastTense = if (order.side == Side.BUY) "bought" else "sold"
     val avgPrice = progress?.avgPrice?.let { formatPrice(it.roundToInt()) }
     return when {
         progress == null -> "not sent yet"
-        progress.queuedQty > 0 -> "${progress.queuedQty} waiting for the reopening auction"
+        progress.queuedQty > 0 -> "${progress.queuedQty} waiting for the auction"
         progress.restingPrice != null -> buildString {
             append("${progress.restingQty} resting at ${formatPrice(progress.restingPrice)}")
             if (progress.filledQty > 0) append(", ${progress.filledQty} filled")

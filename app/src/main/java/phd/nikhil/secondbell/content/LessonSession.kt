@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
+import phd.nikhil.secondbell.market.LESSON_REFERENCE_PRICE
 import phd.nikhil.secondbell.market.OrderIntent
 import phd.nikhil.secondbell.market.Receipt
 import phd.nikhil.secondbell.market.Reopened
@@ -21,8 +22,6 @@ internal const val LESSON_END_MS = 8_000L
 
 /** S6, the seller whose price the learner predicts. */
 private const val DEMO_ORDER_ID = 6
-
-private const val REFERENCE_PRICE = 10_000
 
 /** A controlled lesson: both exchanges receive the same fixed orders, so only the rule differs. */
 enum class Lesson(val title: String, val summary: String, val buyersReturn: Boolean) {
@@ -62,8 +61,8 @@ private fun priceMove(keepCents: Double, pauseCents: Double): PriceMove {
 /** Both rules run once over the same list of orders. */
 class LessonRuns(val lesson: Lesson) {
     val orders: List<OrderIntent> = lessonOrders(lesson.buyersReturn)
-    val keep: RunResult = runMarket(Rule.KEEP_TRADING, orders, REFERENCE_PRICE)
-    val pause: RunResult = runMarket(Rule.PAUSE_AND_REOPEN, orders, REFERENCE_PRICE)
+    val keep: RunResult = runMarket(Rule.KEEP_TRADING, orders, LESSON_REFERENCE_PRICE)
+    val pause: RunResult = runMarket(Rule.PAUSE_AND_REOPEN, orders, LESSON_REFERENCE_PRICE)
     val reopenAtMs: Long? = pause.events.filterIsInstance<Reopened>().firstOrNull()?.atMs
 
     fun inspect(orderId: Int): Inspection? {
@@ -133,15 +132,21 @@ class LessonSession {
     /**
      * Advances the clock with the monotonic frame clock until the lesson ends, calling [onReopen]
      * once as the clock passes the reopening. A cancelled call resumes from where it stopped.
+     * A restart or a lesson switch ends the call without touching the clock.
      */
     suspend fun play(onReopen: () -> Unit) {
+        val playedRuns = runs
         val resumedFromMs = elapsedMs
         val startNanos = withFrameNanos { it }
-        while (phase == LessonPhase.Playing) {
+        while (isPlaying(playedRuns)) {
             val nowMs = withFrameNanos { frameNanos -> resumedFromMs + (frameNanos - startNanos) / 1_000_000 }
+            // A restart or a lesson switch can land while the frame is pending, before this call is cancelled.
+            if (!isPlaying(playedRuns)) return
             advanceTo(nowMs, onReopen)
         }
     }
+
+    private fun isPlaying(playedRuns: LessonRuns) = runs === playedRuns && phase == LessonPhase.Playing
 
     private fun advanceTo(nowMs: Long, onReopen: () -> Unit) {
         val previousMs = elapsedMs

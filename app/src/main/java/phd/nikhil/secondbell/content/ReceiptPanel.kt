@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleStartEffect
 import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.platform.containers.SpatialNavigator
@@ -25,8 +26,27 @@ const val RECEIPTS_WINDOW_ID = "Receipts"
 /** Opening with a fixed tag reuses the window, so pinches and reopens never pile up copies. */
 private const val RECEIPTS_TAG = "linked"
 
-/** Opens the receipt window, or brings it forward if it is already open. */
-fun SpatialNavigator.openReceipts() = openWindowContainer(id = RECEIPTS_WINDOW_ID, tag = RECEIPTS_TAG)
+/**
+ * Whether the receipt window is on show, as its own lifecycle reports it. A visible receipt already
+ * follows the shared selection, so it is opened only while hidden and never pulled forward again.
+ */
+class ReceiptWindow {
+    private var isVisible = false
+
+    /** Opens the receipt window, or leaves a visible one where the learner put it. */
+    fun show(navigator: SpatialNavigator) {
+        if (!isVisible) navigator.openWindowContainer(id = RECEIPTS_WINDOW_ID, tag = RECEIPTS_TAG)
+    }
+
+    /** Called from the receipt window's content: the window counts as visible from its start to its stop. */
+    @Composable
+    fun TrackVisibility() {
+        LifecycleStartEffect(this) {
+            isVisible = true
+            onStopOrDispose { isVisible = false }
+        }
+    }
+}
 
 /** The selected order's receipts from both exchanges, side by side. */
 @Composable
@@ -78,7 +98,8 @@ private fun receiptLines(receipt: Receipt): List<String> {
     return when (receipt.status) {
         FillStatus.FILLED -> listOfNotNull("Filled $shares", price, wait?.let { "Wait $it" })
         FillStatus.PARTLY_FILLED -> listOfNotNull("Partly filled: $shares", price, wait?.let { "Time to last fill $it" })
-        FillStatus.NOT_FILLED -> listOf("Not filled: $shares", "No trade, so no price and no wait")
+        FillStatus.NOT_FILLED ->
+            listOf("Not filled: $shares", "Not filled by lesson end; no execution price or time to fill.")
     }
 }
 

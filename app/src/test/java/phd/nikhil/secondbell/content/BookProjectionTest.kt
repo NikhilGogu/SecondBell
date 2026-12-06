@@ -6,6 +6,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import phd.nikhil.secondbell.market.Arrived
+import phd.nikhil.secondbell.market.LESSON_REFERENCE_PRICE
 import phd.nikhil.secondbell.market.MarketEvent
 import phd.nikhil.secondbell.market.OrderIntent
 import phd.nikhil.secondbell.market.PauseStarted
@@ -16,6 +17,8 @@ import phd.nikhil.secondbell.market.Rule
 import phd.nikhil.secondbell.market.RunResult
 import phd.nikhil.secondbell.market.Side
 import phd.nikhil.secondbell.market.Traded
+import phd.nikhil.secondbell.market.lessonOrders
+import phd.nikhil.secondbell.market.runMarket
 
 class BookProjectionTest {
 
@@ -65,6 +68,8 @@ class BookProjectionTest {
         DepthLevel(9200, 300, listOf(108)),
     )
 
+    private val paused = TradingPhase.Paused(reopenAtMs = 8000, bandLow = 9700, bandHigh = 10300)
+
     @Test
     fun `events at time zero are included`() {
         val book = projectBook(orders, buyersReturn, elapsedMs = 0)
@@ -97,15 +102,15 @@ class BookProjectionTest {
         assertEquals(TradingPhase.Continuous, justBefore.phase)
         assertFalse(6 in justBefore.progress)
         assertTrue(justBefore.queued.isEmpty())
-        assertEquals(pausedWith(remainingMs = 5000), atHalt.phase)
+        assertEquals(paused, atHalt.phase)
         assertEquals(listOf(QueuedShares(6, Side.SELL, 200)), atHalt.queued)
     }
 
     @Test
-    fun `during the halt queued shares stay out of depth and the countdown runs`() {
+    fun `during the halt queued shares stay out of depth`() {
         val book = projectBook(orders, buyersReturn, elapsedMs = 4500)
 
-        assertEquals(pausedWith(remainingMs = 3500), book.phase)
+        assertEquals(paused, book.phase)
         assertEquals(
             listOf(
                 QueuedShares(6, Side.SELL, 200),
@@ -117,6 +122,33 @@ class BookProjectionTest {
         assertEquals(bidsDuringHalt, book.bids)
         assertEquals(OrderProgress(queuedQty = 200), book.progress.getValue(6))
         assertEquals(1000L, book.lastTrade?.atMs)
+    }
+
+    @Test
+    fun `the countdown runs on the clock and stops at the reopening`() {
+        assertEquals(5000L, paused.remainingMsAt(3000))
+        assertEquals(3500L, paused.remainingMsAt(4500))
+        assertEquals(1L, paused.remainingMsAt(7999))
+        assertEquals(0L, paused.remainingMsAt(9000))
+    }
+
+    @Test
+    fun `event counts include events at the elapsed time`() {
+        assertEquals(0, buyersReturn.eventCountAt(-1))
+        assertEquals(8, buyersReturn.eventCountAt(0))
+        assertEquals(8, buyersReturn.eventCountAt(999))
+        assertEquals(10, buyersReturn.eventCountAt(1000))
+        assertEquals(17, buyersReturn.eventCountAt(7999))
+        assertEquals(buyersReturn.events.size, buyersReturn.eventCountAt(8000))
+    }
+
+    @Test
+    fun `a snapshot changes only when another event is included`() {
+        val afterB1Queues = projectBook(orders, buyersReturn, elapsedMs = 4200)
+        val beforeReopening = projectBook(orders, buyersReturn, elapsedMs = 7999)
+
+        assertEquals(buyersReturn.eventCountAt(4200), buyersReturn.eventCountAt(7999))
+        assertEquals(afterB1Queues, beforeReopening)
     }
 
     @Test
@@ -137,6 +169,18 @@ class BookProjectionTest {
     }
 
     @Test
+    fun `only orders that filled and left the book count as filled and left`() {
+        val duringHalt = projectBook(orders, buyersReturn, elapsedMs = 4500)
+        val reopened = projectBook(orders, buyersReturn, elapsedMs = 8000)
+
+        assertTrue(duringHalt.progress.getValue(1).hasFilledAndLeft)
+        assertFalse("queued", duringHalt.progress.getValue(6).hasFilledAndLeft)
+        assertFalse("resting unfilled", duringHalt.progress.getValue(106).hasFilledAndLeft)
+        assertTrue(reopened.progress.getValue(6).hasFilledAndLeft)
+        assertFalse("partly filled, rest resting", reopened.progress.getValue(301).hasFilledAndLeft)
+    }
+
+    @Test
     fun `auction trades take shares from resting bids`() {
         val book = projectBook(orders, nobodyReturns, elapsedMs = 8000)
 
@@ -153,13 +197,26 @@ class BookProjectionTest {
         assertTrue(afterReopen.queued.isEmpty())
         assertEquals(bidsDuringHalt, rewound.bids)
         assertEquals(listOf(QueuedShares(6, Side.SELL, 200), QueuedShares(8, Side.SELL, 200)), rewound.queued)
-        assertEquals(pausedWith(remainingMs = 3500), rewound.phase)
+        assertEquals(paused, rewound.phase)
         assertEquals(OrderProgress(restingQty = 200, restingPrice = 9600), rewound.progress.getValue(106))
+    }
+
+    @Test
+    fun `the deepest level in either lesson fills exactly one depth bar`() {
+        val depths = listOf(true, false).flatMap { buyersReturn ->
+            val orders = lessonOrders(buyersReturn)
+            Rule.entries.flatMap { rule ->
+                val run = runMarket(rule, orders, LESSON_REFERENCE_PRICE)
+                run.events.map { it.atMs }.distinct().flatMap { atMs ->
+                    val book = projectBook(orders, run, atMs)
+                    (book.bids + book.asks).map { it.qty }
+                }
+            }
+        }
+
+        assertEquals(DEPTH_FULL_SCALE_SHARES, depths.max())
     }
 
     private fun pausedRun(events: List<MarketEvent>) =
         RunResult(Rule.PAUSE_AND_REOPEN, events, receipts = emptyMap())
-
-    private fun pausedWith(remainingMs: Long) =
-        TradingPhase.Paused(reopenAtMs = 8000, remainingMs = remainingMs, bandLow = 9700, bandHigh = 10300)
 }

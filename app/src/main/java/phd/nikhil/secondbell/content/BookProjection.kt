@@ -22,12 +22,11 @@ data class QueuedShares(val orderId: Int, val side: Side, val qty: Int)
 sealed interface TradingPhase {
     data object Continuous : TradingPhase
 
-    data class Paused(
-        val reopenAtMs: Long,
-        val remainingMs: Long,
-        val bandLow: Int,
-        val bandHigh: Int,
-    ) : TradingPhase
+    /** Trading is paused, and [bandLow] to [bandHigh] is the band continuous trading must stay within. */
+    data class Paused(val reopenAtMs: Long, val bandLow: Int, val bandHigh: Int) : TradingPhase {
+        /** The countdown comes from the clock, so a snapshot stays valid until the next event. */
+        fun remainingMsAt(elapsedMs: Long): Long = (reopenAtMs - elapsedMs).coerceAtLeast(0)
+    }
 
     data class Reopened(val atMs: Long, val price: Int, val volume: Int) : TradingPhase
 }
@@ -45,6 +44,9 @@ data class OrderProgress(
 ) {
     /** Volume-weighted average fill price in cents, or null when nothing has traded yet. */
     val avgPrice: Double? get() = if (filledQty == 0) null else filledNotional.toDouble() / filledQty
+
+    /** The order traded and none of it rests or waits any more, so only its fills are left to show. */
+    val hasFilledAndLeft: Boolean get() = filledQty > 0 && restingQty == 0 && queuedQty == 0
 }
 
 /** One exchange as it stood at one moment, built only from events at or before that moment. */
@@ -65,11 +67,21 @@ data class BookSnapshot(
 /**
  * Folds the events of [run] that happened at or before [elapsedMs], so the result never reveals
  * the future. Events are in time order, so rewinding is just projecting an earlier moment.
+ *
+ * The result depends only on how many events are included, so a caller can keep it until
+ * [eventCountAt] changes.
  */
 fun projectBook(orders: List<OrderIntent>, run: RunResult, elapsedMs: Long): BookSnapshot {
     val fold = BookFold(sides = orders.associate { it.id to it.side })
-    run.events.asSequence().takeWhile { it.atMs <= elapsedMs }.forEach(fold::record)
-    return fold.snapshotAt(elapsedMs)
+    run.events.subList(0, run.eventCountAt(elapsedMs)).forEach(fold::record)
+    return fold.snapshot()
+}
+
+/** How many of the run's events happened at or before [elapsedMs]. */
+fun RunResult.eventCountAt(elapsedMs: Long): Int {
+    // The comparison never reports a match, so the search returns -(index of the first later event) - 1.
+    val firstLater = events.binarySearch { if (it.atMs <= elapsedMs) -1 else 1 }
+    return -(firstLater + 1)
 }
 
 private class BookFold(private val sides: Map<Int, Side>) {
@@ -118,12 +130,12 @@ private class BookFold(private val sides: Map<Int, Side>) {
         }
     }
 
-    fun snapshotAt(atMs: Long) = BookSnapshot(
+    fun snapshot() = BookSnapshot(
         asks = levels(Side.SELL).sortedBy { it.price },
         bids = levels(Side.BUY).sortedByDescending { it.price },
         queued = queued.map { (orderId, qty) -> QueuedShares(orderId, sides.getValue(orderId), qty) },
         lastTrade = lastTrade,
-        phase = phaseAt(atMs),
+        phase = phase(),
         progress = arrived.associateWith(::progressOf),
     )
 
@@ -135,13 +147,8 @@ private class BookFold(private val sides: Map<Int, Side>) {
                 DepthLevel(price, orderIds.sumOf { resting.getValue(it).qty }, orderIds)
             }
 
-    private fun phaseAt(atMs: Long): TradingPhase = when (val change = lastPhaseChange) {
-        is PauseStarted -> TradingPhase.Paused(
-            reopenAtMs = change.reopenAtMs,
-            remainingMs = (change.reopenAtMs - atMs).coerceAtLeast(0),
-            bandLow = change.bandLow,
-            bandHigh = change.bandHigh,
-        )
+    private fun phase(): TradingPhase = when (val change = lastPhaseChange) {
+        is PauseStarted -> TradingPhase.Paused(change.reopenAtMs, change.bandLow, change.bandHigh)
         is Reopened -> TradingPhase.Reopened(change.atMs, change.price, change.volume)
         else -> TradingPhase.Continuous
     }
