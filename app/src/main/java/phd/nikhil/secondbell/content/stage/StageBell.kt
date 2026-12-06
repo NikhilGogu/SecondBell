@@ -4,7 +4,10 @@ import android.util.Log
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import com.pico.spatial.core.ecs.Entity
 import com.pico.spatial.core.ecs.LoadType
 import com.pico.spatial.core.ecs.ObjectAudioComponent
@@ -20,6 +23,18 @@ private const val TAG = "StageBell"
 private const val BELL_PATH = "asset://audio/exchange_bell.wav"
 private const val BELL_NAME = "exchange_bell"
 
+/** How far the bell has got towards its first ring. */
+enum class BellState {
+    /** The sound is loading, or the pause stand has not entered the scene yet. */
+    Loading,
+
+    /** Prepared on the pause stand, so a ring plays at once. */
+    Ready,
+
+    /** The sound could not be loaded or prepared, so every reopening stays silent. */
+    Silent,
+}
+
 /**
  * The exchange bell, heard from the pause stand as its auction reopens. The sound is loaded when
  * the Stage opens, so the first ring is on time, and the source is an object audio component on the
@@ -30,9 +45,18 @@ class StageBell {
     private var anchor: Entity? = null
     private var player: AudioPlayerController? = null
 
+    /** Loading until the bell is ready or known to stay silent. Stage playback waits for it to settle. */
+    var state by mutableStateOf(BellState.Loading)
+        private set
+
     fun onLoaded(sound: AudioResource) {
         this.sound = sound
         prepareWhenReady()
+    }
+
+    /** A failed load is final, so the lesson plays on without the bell. */
+    fun onLoadFailed() {
+        state = BellState.Silent
     }
 
     /** Makes [entity] the source of the bell. */
@@ -45,7 +69,7 @@ class StageBell {
     fun ring() {
         val player = player
         if (player == null) {
-            Log.w(TAG, "Bell not ready: the sound or the pause stand anchor is missing")
+            Log.w(TAG, "Bell not rung: $state")
             return
         }
         if (player.isPlaying()) player.stop()
@@ -67,7 +91,16 @@ class StageBell {
     private fun prepareWhenReady() {
         val sound = sound ?: return
         val anchor = anchor ?: return
-        if (player == null) player = anchor.prepareAudio(sound)
+        if (state != BellState.Loading) return
+        val prepared = anchor.prepareAudio(sound)
+        if (prepared.valid) {
+            player = prepared
+            state = BellState.Ready
+        } else {
+            prepared.close()
+            state = BellState.Silent
+            Log.e(TAG, "The bell could not be prepared on the pause stand, so the reopening stays silent")
+        }
     }
 }
 
@@ -80,6 +113,7 @@ fun rememberStageBell(): StageBell {
             bell.onLoaded(withContext(Dispatchers.IO) { AudioResource.load(BELL_NAME, BELL_PATH, LoadType.FROM_ASSETS) })
         } catch (e: ResourceLoadingException) {
             Log.e(TAG, "The bell could not be loaded, so the reopening stays silent", e)
+            bell.onLoadFailed()
         }
     }
     DisposableEffect(bell) { onDispose(bell::release) }

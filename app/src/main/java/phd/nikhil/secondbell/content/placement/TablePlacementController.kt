@@ -37,6 +37,7 @@ internal fun interface Scheduler {
 /**
  * Places the lesson on the nearest fitting table ahead of the viewer, or once in front of them when there is none.
  * A placement never moves by itself: it ignores head motion and later tables, and only [retry] searches again.
+ * Head poses from [updateViewer] only decide where the lesson falls back to if its table disappears.
  * Call it, and deliver feed and scheduler callbacks, on a single thread.
  */
 internal class TablePlacementController(
@@ -51,7 +52,6 @@ internal class TablePlacementController(
 
     private var request: Request? = null
     private var search: Search? = null
-    private var latestViewer: PlacementPose? = null
 
     override fun start(permissionGranted: Boolean, footprint: Footprint, viewer: PlacementPose) {
         request = Request(permissionGranted, footprint)
@@ -70,7 +70,7 @@ internal class TablePlacementController(
     }
 
     override fun updateViewer(viewer: PlacementPose) {
-        latestViewer = viewer
+        search?.latestViewer = viewer
     }
 
     override fun dispose() {
@@ -92,8 +92,11 @@ internal class TablePlacementController(
 
     private class Request(val permissionGranted: Boolean, val footprint: Footprint)
 
-    /** One search. Its callbacks fall silent once it is disposed or replaced. */
+    /** One search, judging tables from [viewer]. Its callbacks fall silent once it is disposed or replaced. */
     private inner class Search(private val footprint: Footprint, private val viewer: PlacementPose) {
+        /** The viewer's newest reported pose; the fallback for a lost table stands in front of it. */
+        var latestViewer = viewer
+
         private val planes = mutableMapOf<String, DetectedPlane>()
         private var lockedPlaneId: String? = null
         private var tracking: AutoCloseable? = null
@@ -119,7 +122,7 @@ internal class TablePlacementController(
             if (lockedId != null) {
                 // A locked lesson ignores updates and other tables, and leaves only when its own table goes.
                 if (event is PlaneEvent.Removed && event.planeId == lockedId) {
-                    fallBack(latestViewer ?: viewer, FallbackReason.TABLE_REMOVED)
+                    fallBack(latestViewer, FallbackReason.TABLE_REMOVED)
                 }
                 return
             }

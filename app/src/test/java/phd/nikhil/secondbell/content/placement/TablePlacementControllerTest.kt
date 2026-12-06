@@ -17,6 +17,12 @@ class TablePlacementControllerTest {
     private val scheduler = FakeScheduler()
     private val controller = TablePlacementController(feed, scheduler)
 
+    private val quarterTurn = (PI / 2).toFloat()
+    private val lookingLeft = VIEWER.copy(yawRadians = quarterTurn)
+
+    /** A table one meter ahead of [lookingLeft]. */
+    private val sideTable = table("side", x = -1f, z = 0f, yawRadians = quarterTurn)
+
     @Test
     fun `denied permission falls back in front without tracking`() {
         controller.start(permissionGranted = false, FOOTPRINT, VIEWER)
@@ -126,6 +132,45 @@ class TablePlacementControllerTest {
     }
 
     @Test
+    fun `losing the locked table falls back in front of where the viewer is now`() {
+        startSearch()
+        feed.emit(PlaneEvent.Seen(table("desk")))
+        scheduler.advanceBy(SETTLE_MS)
+        val steppedBack = PlacementPose(StagePoint(0.3f, 1.5f, 1f), yawRadians = 0.4f)
+        controller.updateViewer(lookingLeft)
+        controller.updateViewer(steppedBack)
+
+        feed.emit(PlaneEvent.Removed("desk"))
+        assertEquals(PlacementStatus.Fallback(FallbackReason.TABLE_REMOVED), controller.status.value)
+        assertPoseEquals(fallbackPose(steppedBack), controller.pose.value)
+    }
+
+    @Test
+    fun `head motion moves neither the search nor the locked lesson`() {
+        startSearch()
+        // Judged from this pose the desk would be behind the viewer, but a search keeps the pose it began from.
+        controller.updateViewer(VIEWER.copy(yawRadians = PI.toFloat()))
+        feed.emit(PlaneEvent.Seen(table("desk")))
+        scheduler.advanceBy(SETTLE_MS)
+        controller.updateViewer(lookingLeft)
+
+        assertEquals(PlacementStatus.Table("desk"), controller.status.value)
+        assertPoseEquals(fitOnTable(table("desk"), FOOTPRINT, VIEWER)!!.pose, controller.pose.value)
+    }
+
+    @Test
+    fun `after a retry, a lost table falls back in front of the retry's viewer, not an older pose`() {
+        startSearch()
+        controller.updateViewer(PlacementPose(StagePoint(2f, 1.6f, 2f), yawRadians = 0f))
+        controller.retry(lookingLeft)
+        feed.emit(PlaneEvent.Seen(sideTable))
+        scheduler.advanceBy(SETTLE_MS)
+
+        feed.emit(PlaneEvent.Removed("side"))
+        assertPoseEquals(fallbackPose(lookingLeft), controller.pose.value)
+    }
+
+    @Test
     fun `a tracking failure falls back in front`() {
         startSearch()
         feed.emit(PlaneEvent.Failed)
@@ -140,14 +185,13 @@ class TablePlacementControllerTest {
     fun `retry starts a fresh search from the viewer's new pose`() {
         startSearch()
         scheduler.advanceBy(SEARCH_DEADLINE_MS)
-        val lookingLeft = PlacementPose(StagePoint(0f, 1.6f, 0f), yawRadians = (PI / 2).toFloat())
 
         controller.retry(lookingLeft)
         assertEquals(PlacementStatus.Searching, controller.status.value)
         assertNull(controller.pose.value)
         assertEquals(2, feed.openCount)
 
-        feed.emit(PlaneEvent.Seen(table("side", x = -1f, z = 0f, yawRadians = (PI / 2).toFloat())))
+        feed.emit(PlaneEvent.Seen(sideTable))
         scheduler.advanceBy(SETTLE_MS)
         assertEquals(PlacementStatus.Table("side"), controller.status.value)
     }

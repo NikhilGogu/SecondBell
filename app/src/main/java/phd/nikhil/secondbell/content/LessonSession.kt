@@ -98,7 +98,10 @@ class LessonSession {
     var selectedId by mutableIntStateOf(DEMO_ORDER_ID)
         private set
 
-    /** The surface whose driver moves the clock. The host hands it over on Stage entry and exit. */
+    /**
+     * The surface whose driver moves the clock and whose card takes the learner's input. The host
+     * hands it over on Stage entry and exit, and a handoff keeps every choice the learner made.
+     */
     var activeSurface: LessonSurface
         get() = drivingSurface
         set(value) {

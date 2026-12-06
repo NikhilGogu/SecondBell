@@ -3,6 +3,7 @@ package phd.nikhil.secondbell.content.stage
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.PackageManager
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.ActivityResultRegistry
@@ -24,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.onSizeChanged
@@ -34,6 +36,7 @@ import com.pico.spatial.core.ecs.Entity
 import com.pico.spatial.core.ecs.TransformComponent
 import com.pico.spatial.core.math.Quat
 import com.pico.spatial.core.math.Vector3
+import com.pico.spatial.tracking.DataProvider
 import com.pico.spatial.tracking.hmd.HMDPose
 import com.pico.spatial.tracking.hmd.HMDTrackingProvider
 import com.pico.spatial.ui.design.Button
@@ -45,6 +48,8 @@ import com.pico.spatial.ui.foundation.material.backgroundMaterial
 import com.pico.spatial.ui.platform.LengthUnit
 import com.pico.spatial.ui.platform.LocalPhysicalLengthConverter
 import com.pico.spatial.ui.platform.containers.closeStage
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -59,20 +64,37 @@ import phd.nikhil.secondbell.content.placement.createTablePlacementController
 import kotlin.coroutines.resume
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 /** ID of the Full Space Stage that puts the lesson on a real table. */
 const val EXCHANGE_STAGE_ID = "ExchangeStage"
 
+private const val TAG = "StageHost"
+
 private const val SPATIAL_DATA_PERMISSION = "com.picovr.permission.SPATIAL_DATA"
 
-/** How long the table search waits for head tracking before assuming [DefaultViewer]. */
-private const val HEAD_POSE_WAIT_MS = 1_000L
+/**
+ * How long a table search waits for a valid head pose before settling for the last valid one or [DefaultViewer].
+ * Head tracking reports only once the Stage holds Full Space, which in the emulator came a second after it composed.
+ */
+private const val HEAD_POSE_WAIT_MS = 2_000L
+
+/** The head is read this often while the Stage is open, so a search starts promptly once tracking is ready. */
+private const val HEAD_READ_INTERVAL_MS = 100L
+
+/**
+ * Floor-relative eye heights, from a viewer sitting low to a tall one standing. A tracker that is not following
+ * the head yet reports zeros, and a fallback placed from them would stand half a meter under the floor.
+ */
+private val UsableEyeHeightM = 0.9f..2.4f
 
 /** A viewer at the Stage origin, eyes 1.6 m up, facing -Z: used only when head tracking stays silent. */
 private val DefaultViewer = PlacementPose(StagePoint(0f, 1.6f, 0f), yawRadians = 0f)
 
 private const val CONTROL_CARD_ID = "StageControlCard"
+private const val TABLE_CUE_ID = "StageTableCue"
 
 /** The card is laid out as wide as Home's controls, so they wrap the same way on both surfaces... */
 private val ControlCardLayoutWidth = 900.dp
@@ -92,6 +114,12 @@ internal const val CARD_TURN_RADIANS = 0.61f
 /** While the search runs, its card floats this far ahead of the viewer and this far below the eyes. */
 internal const val SEARCH_CARD_DISTANCE_M = 0.9f
 internal const val SEARCH_CARD_DROP_M = 0.25f
+
+/** About 20 degrees: the table cue names a direction only when the lesson lies at least this far off the heading. */
+internal const val CUE_DIRECTION_RADIANS = 0.35f
+
+/** About 30 degrees: a lesson this close to where the viewer looks is plainly in view, so the table cue goes. */
+internal const val IN_VIEW_RADIANS = 0.52f
 
 /**
  * Opens the exchange Stage from user actions, one request at a time. Taps while it opens or while it
@@ -133,20 +161,23 @@ class StageEntry {
 
 /**
  * The lesson in Full Space: the exchange pair stands on a table, or in front of the viewer when no
- * table fits, with the lesson controls beside it. While the Stage is open it drives the shared
- * lesson, and the pause stand rings the exchange bell at each live reopening. [onShowReceipt] asks
- * for the app's one receipt window.
+ * table fits, with the lesson controls beside it. Once the lesson stands somewhere and the bell is
+ * ready, or known to stay silent, the Stage drives the shared lesson and the pause stand rings the
+ * exchange bell at each live reopening; until then the lesson time waits. [onShowReceipt] asks for
+ * the app's one receipt window.
  */
 @Composable
 fun StageHost(onShowReceipt: () -> Unit) {
     val session = LocalLessonSession.current
     val bell = rememberStageBell()
     ClaimLessonSurface(session)
-    LessonPlaybackDriver(session, LessonSurface.STAGE, onReopen = bell::ring)
 
     val search = rememberTableSearch()
     val rigPose by search.pose.collectAsState()
     val status by search.status.collectAsState()
+    if (canDriveLesson(rigPose, bell.state)) {
+        LessonPlaybackDriver(session, LessonSurface.STAGE, onReopen = bell::ring)
+    }
     val runs = session.runs
     StageExchangePair(
         orders = runs.orders,
@@ -165,7 +196,15 @@ fun StageHost(onShowReceipt: () -> Unit) {
         onBellAnchor = bell::attachTo,
     )
     StageControls(session, rigPose, status, search, onShowReceipt)
+    TableCue(tableRig = rigPose.takeIf { status is PlacementStatus.Table }, search.origin, search.viewer)
 }
+
+/**
+ * Whether the Stage may move the lesson clock: only once the lesson stands somewhere to be watched and the bell
+ * is prepared or has failed for good, so a reopening is never spent on the search or the bell's preload.
+ */
+internal fun canDriveLesson(rigPose: PlacementPose?, bell: BellState): Boolean =
+    rigPose != null && bell != BellState.Loading
 
 /** Hands the lesson clock to the Stage while it is open and back to Home when it closes. */
 @Composable
@@ -188,8 +227,6 @@ private fun StageControls(
     search: TableSearch,
     onShowReceipt: () -> Unit,
 ) {
-    val metersPerDp = LocalPhysicalLengthConverter.current.dpToLength(1.dp, LengthUnit.Meters)
-    val cardScale = CARD_WIDTH_M / (ControlCardLayoutWidth.value * metersPerDp)
     var cardHeightM by remember { mutableFloatStateOf(0f) }
     val cardPose = when {
         rigPose == null -> search.origin?.let(::cardAhead)
@@ -200,19 +237,45 @@ private fun StageControls(
     val currentStatus by rememberUpdatedState(status)
     val placed by rememberUpdatedState(rigPose != null)
     val scope = rememberCoroutineScope()
-    StagePanel(pose = cardPose, scale = cardScale) {
+    StagePanel(CONTROL_CARD_ID, pose = cardPose, scale = cardScale()) {
         ControlCard(
             session = session,
             status = currentStatus,
             placed = placed,
             onShowReceipt = onShowReceipt,
-            onRetry = search::retry,
+            onRetry = { scope.launch { search.retry() } },
             onLeave = { scope.launch { closeStage() } },
             modifier = Modifier.onSizeChanged { size ->
                 if (size.width > 0) cardHeightM = CARD_WIDTH_M * size.height / size.width
             },
         )
     }
+}
+
+/**
+ * A lesson locked on a table can stand below the field of view, so a cue takes the search card's place ahead of
+ * the viewer and points to the lesson until the viewer has looked at it.
+ */
+@Composable
+private fun TableCue(tableRig: PlacementPose?, origin: PlacementPose?, viewer: ViewerReader) {
+    var lessonSeen by remember(tableRig) { mutableStateOf(false) }
+    LaunchedEffect(tableRig) {
+        if (tableRig == null) return@LaunchedEffect
+        snapshotFlow { viewer.current }.first { head -> head != null && head.sees(tableRig.position) }
+        lessonSeen = true
+    }
+    val cue = if (tableRig != null && origin != null && !lessonSeen) tableCue(origin, tableRig) else null
+    val currentCue by rememberUpdatedState(cue)
+    StagePanel(TABLE_CUE_ID, pose = origin?.takeIf { cue != null }?.let(::cardAhead), scale = cardScale()) {
+        currentCue?.let { text -> PlacementNote(text, Modifier.width(ControlCardLayoutWidth)) }
+    }
+}
+
+/** The scale that shows a panel laid out [ControlCardLayoutWidth] wide at [CARD_WIDTH_M]. */
+@Composable
+private fun cardScale(): Float {
+    val metersPerDp = LocalPhysicalLengthConverter.current.dpToLength(1.dp, LengthUnit.Meters)
+    return CARD_WIDTH_M / (ControlCardLayoutWidth.value * metersPerDp)
 }
 
 @Composable
@@ -243,11 +306,11 @@ private fun ControlCard(
 }
 
 @Composable
-private fun PlacementNote(text: String) {
+private fun PlacementNote(text: String, modifier: Modifier = Modifier) {
     Text(
         text = text,
         style = PicoTheme.typography.bodyLarge,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .backgroundMaterial()
             .clip(RoundedCornerShape(24.dp))
@@ -271,6 +334,26 @@ internal fun placementNote(status: PlacementStatus): String? = when (status) {
 /** A new search can only help when the permission was granted. */
 internal fun canSearchAgain(status: PlacementStatus): Boolean =
     status is PlacementStatus.Fallback && status.reason != FallbackReason.PERMISSION_DENIED
+
+/** The table cue's words: which way a [viewer] should look to see the lesson standing at [rig]. */
+internal fun tableCue(viewer: PlacementPose, rig: PlacementPose): String {
+    val toLesson = viewer.toLocal(rig.position)
+    val below = atan2(-toLesson.y, hypot(toLesson.x, toLesson.z))
+    val toTheRight = atan2(toLesson.x, -toLesson.z)
+    val directions = listOfNotNull(
+        "down".takeIf { below > CUE_DIRECTION_RADIANS },
+        when {
+            toTheRight > CUE_DIRECTION_RADIANS -> "to the right"
+            toTheRight < -CUE_DIRECTION_RADIANS -> "to the left"
+            else -> null
+        },
+    )
+    return if (directions.isEmpty()) {
+        "Table found. The lesson stands on it, just ahead."
+    } else {
+        "Table found. Look ${directions.joinToString(" and ")} to see the lesson on it."
+    }
+}
 
 /**
  * The card's pose beside the left stand, away from the pause stand's shelf: its right edge
@@ -310,23 +393,96 @@ internal fun PlacementPose.toStage(local: StagePoint): StagePoint {
     )
 }
 
-/**
- * The heading of the rotation (x, y, z, w) about +Y, ignoring any pitch or roll of the head. Zero
- * faces -Z and positive values turn left, the same convention as [PlacementPose.yawRadians].
- */
-internal fun headingYaw(x: Float, y: Float, z: Float, w: Float): Float =
-    atan2(2 * (x * z + w * y), 1 - 2 * (x * x + y * y))
+/** Converts [point], in Stage space, into this pose's own frame: the inverse of [toStage]. */
+internal fun PlacementPose.toLocal(point: StagePoint): StagePoint {
+    val dx = point.x - position.x
+    val dz = point.z - position.z
+    val cosYaw = cos(yawRadians)
+    val sinYaw = sin(yawRadians)
+    return StagePoint(x = dx * cosYaw - dz * sinYaw, y = point.y - position.y, z = dx * sinYaw + dz * cosYaw)
+}
 
-private fun HMDPose.toViewerPose() = PlacementPose(
-    position = StagePoint(position.x, position.y, position.z),
-    yawRadians = headingYaw(rotation.x, rotation.y, rotation.z, rotation.w),
+/** A head sample in Stage space: where the eyes are, and [gaze], the unit vector they look along. */
+internal data class HeadPose(val eyes: StagePoint, val gaze: StagePoint) {
+    /**
+     * The pose placement works from: the eyes and the heading, ignoring any pitch or roll of the head. Zero faces
+     * -Z and positive values turn left, the same convention as [PlacementPose.yawRadians].
+     */
+    val viewer: PlacementPose get() = PlacementPose(eyes, yawRadians = atan2(-gaze.x, -gaze.z))
+}
+
+/** The direction a head with the rotation (x, y, z, w) looks along: its -Z axis, in Stage space. */
+internal fun gazeDirection(x: Float, y: Float, z: Float, w: Float): StagePoint =
+    StagePoint(x = -2 * (x * z + w * y), y = 2 * (w * x - y * z), z = 2 * (x * x + y * y) - 1)
+
+/** Whether a lesson can be placed from this sample: every value finite and the eyes at a viewer's height. */
+internal fun HeadPose.isUsable(): Boolean =
+    listOf(eyes.x, eyes.y, eyes.z, gaze.x, gaze.y, gaze.z).all(Float::isFinite) && eyes.y in UsableEyeHeightM
+
+/** Whether [target] lies within [IN_VIEW_RADIANS] of where this head looks. */
+internal fun HeadPose.sees(target: StagePoint): Boolean {
+    val dx = target.x - eyes.x
+    val dy = target.y - eyes.y
+    val dz = target.z - eyes.z
+    val along = dx * gaze.x + dy * gaze.y + dz * gaze.z
+    return along >= cos(IN_VIEW_RADIANS) * sqrt(dx * dx + dy * dy + dz * dz)
+}
+
+private fun HMDPose.toHeadPose() = HeadPose(
+    eyes = StagePoint(position.x, position.y, position.z),
+    gaze = gazeDirection(rotation.x, rotation.y, rotation.z, rotation.w),
 )
 
 private fun yawRotation(yawRadians: Float) = Quat(0f, sin(yawRadians / 2), 0f, cos(yawRadians / 2))
 
+/**
+ * The Stage's one reader of the viewer's head. It keeps only samples a lesson can be placed from: tracked,
+ * finite and with the eyes at a viewer's height.
+ */
+private class ViewerReader {
+    private val head = HMDTrackingProvider()
+
+    /** The newest sample when it is valid, else null. */
+    var current by mutableStateOf<HeadPose?>(null)
+        private set
+
+    /** The newest valid sample, however old. */
+    private var lastValid: HeadPose? = null
+
+    /** Tracks the head until cancelled, reading it every [HEAD_READ_INTERVAL_MS] and passing on each valid sample. */
+    suspend fun follow(onValid: (HeadPose) -> Unit) {
+        head.start()
+        try {
+            while (true) {
+                val sample = read()
+                current = sample
+                if (sample != null) {
+                    lastValid = sample
+                    onValid(sample)
+                }
+                delay(HEAD_READ_INTERVAL_MS)
+            }
+        } finally {
+            head.stop()
+        }
+    }
+
+    /** Waits up to [HEAD_POSE_WAIT_MS] for a valid sample, then settles for the last valid one or [DefaultViewer]. */
+    suspend fun awaitViewer(): PlacementPose {
+        val sample = withTimeoutOrNull(HEAD_POSE_WAIT_MS) { snapshotFlow { current }.filterNotNull().first() }
+        if (sample == null) {
+            Log.w(TAG, "No valid head pose in $HEAD_POSE_WAIT_MS ms (tracking ${head.state}, latest ${head.latestData?.hmdPose})")
+        }
+        return (sample ?: lastValid)?.viewer ?: DefaultViewer
+    }
+
+    private fun read(): HeadPose? =
+        head.latestData?.hmdPose?.toHeadPose()?.takeIf { head.state == DataProvider.State.STARTED && it.isUsable() }
+}
+
 /** One table search per Stage visit, each started from where the viewer stands at that moment. */
 private class TableSearch(private val controller: PlacementController) {
-    private val head = HMDTrackingProvider()
+    val viewer = ViewerReader()
 
     val pose get() = controller.pose
     val status get() = controller.status
@@ -335,24 +491,26 @@ private class TableSearch(private val controller: PlacementController) {
     var origin by mutableStateOf<PlacementPose?>(null)
         private set
 
-    suspend fun start(permissionGranted: Boolean) {
-        head.start()
-        // The flow may only report changes, so a still head can leave its first sample in latestData.
-        val sample = withTimeoutOrNull(HEAD_POSE_WAIT_MS) { head.dataFlow.first() } ?: head.latestData
-        val viewer = sample?.hmdPose?.toViewerPose() ?: DefaultViewer
-        origin = viewer
-        controller.start(permissionGranted, EXCHANGE_PAIR_FOOTPRINT, viewer)
+    /** Keeps the controller's viewer current while the Stage is open, so a lost table falls back in front of them. */
+    suspend fun followViewer() {
+        viewer.follow { head -> controller.updateViewer(head.viewer) }
     }
 
-    fun retry() {
-        val viewer = head.latestData?.hmdPose?.toViewerPose() ?: DefaultViewer
-        origin = viewer
-        controller.retry(viewer)
+    suspend fun start(permissionGranted: Boolean) {
+        controller.start(permissionGranted, EXCHANGE_PAIR_FOOTPRINT, newOrigin())
+    }
+
+    suspend fun retry() {
+        controller.retry(newOrigin())
     }
 
     fun dispose() {
         controller.dispose()
-        head.stop()
+    }
+
+    private suspend fun newOrigin(): PlacementPose = viewer.awaitViewer().also { pose ->
+        origin = pose
+        Log.i(TAG, "Table search from $pose")
     }
 }
 
@@ -363,6 +521,7 @@ private fun rememberTableSearch(): TableSearch {
     val context = LocalContext.current
     val search = remember { TableSearch(createTablePlacementController(scope)) }
     DisposableEffect(search) { onDispose(search::dispose) }
+    LaunchedEffect(search) { search.followViewer() }
     LaunchedEffect(search) { search.start(permissionGranted = context.requestSpatialData()) }
     return search
 }
@@ -393,15 +552,15 @@ private tailrec fun Context.findActivity(): ComponentActivity? = when (this) {
     else -> null
 }
 
-/** Shows [content] on one panel in Stage space at [pose] and [scale], hidden while [pose] is null. */
+/** Shows [content] on the panel [id] in Stage space at [pose] and [scale], hidden while [pose] is null. */
 @Composable
-private fun StagePanel(pose: PlacementPose?, scale: Float, content: @Composable () -> Unit) {
-    val mount = remember { PanelMount() }
+private fun StagePanel(id: String, pose: PlacementPose?, scale: Float, content: @Composable () -> Unit) {
+    val mount = remember { PanelMount(id) }
     DisposableEffect(mount) { onDispose(mount::destroy) }
     val currentPose by rememberUpdatedState(pose)
     val currentScale by rememberUpdatedState(scale)
     SpatialView(
-        attachments = { AttachmentPanel(CONTROL_CARD_ID) { content() } },
+        attachments = { AttachmentPanel(id) { content() } },
         update = { stage, attachments ->
             mount.attach(stage, attachments)
             mount.moveTo(currentPose, currentScale)
@@ -410,8 +569,8 @@ private fun StagePanel(pose: PlacementPose?, scale: Float, content: @Composable 
     )
 }
 
-/** Adds the card's SDK panel to the view once it is ready, and moves it to each new pose. */
-private class PanelMount {
+/** Adds the SDK panel [id] to the view once it is ready, and moves it to each new pose. */
+private class PanelMount(private val id: String) {
     /** An untransformed sibling of the panel that converts Stage-space poses into the view's space. */
     private val frame = Entity()
     private var panel: Entity? = null
@@ -422,7 +581,7 @@ private class PanelMount {
             content.addEntity(frame)
             added = true
         }
-        if (panel == null) panel = attachments.entity(CONTROL_CARD_ID)?.also { content.addEntity(it) }
+        if (panel == null) panel = attachments.entity(id)?.also { content.addEntity(it) }
     }
 
     fun moveTo(pose: PlacementPose?, scale: Float) {

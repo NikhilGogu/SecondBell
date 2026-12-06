@@ -24,8 +24,9 @@ val EXCHANGE_PAIR_FOOTPRINT: Footprint = Footprint(
 
 /**
  * The same pair as the window's, with the same layout and projection, standing in the Stage at
- * [placement] at table size. Nothing shows while [placement] is null. [onBellAnchor] receives the
- * pause stand's bell anchor once, when the pair enters the scene.
+ * [placement] at table size. While [placement] is null the pair is parked out of view and its tickets
+ * cannot be inspected. [onBellAnchor] receives the pause stand's bell anchor once, when the pair
+ * enters the scene.
  */
 @Composable
 fun StageExchangePair(
@@ -47,10 +48,14 @@ fun StageExchangePair(
         pause = pause,
         elapsedMs = elapsedMs,
         selectedId = selectedId,
-        canInspect = canInspect,
+        canInspect = canInspectOnStage(canInspect, placement),
         onSelect = onSelect,
         place = { rig -> rig.standAt(placement, TABLE_METERS_PER_DP) },
         modifier = modifier,
         onAttached = { rig -> currentOnBellAnchor(rig.bellAnchor) },
     )
 }
+
+/** A parked pair is out of sight, yet its ticket buttons would still answer accessibility actions. */
+internal fun canInspectOnStage(canInspect: Boolean, placement: PlacementPose?): Boolean =
+    canInspect && placement != null

@@ -266,6 +266,37 @@ class LessonSessionTest {
         assertNull("a lesson switch shows the neutral receipt at once", session.inspection)
     }
 
+    @Test
+    fun `a handoff to the Stage and back keeps the lesson choice and the prediction`() {
+        session.chooseLesson(Lesson.NobodyComesBack)
+        session.predict(PriceMove.Lower)
+
+        session.activeSurface = LessonSurface.STAGE
+        session.activeSurface = LessonSurface.HOME_VOLUME
+
+        assertEquals(Lesson.NobodyComesBack, session.runs.lesson)
+        assertEquals(PriceMove.Lower, session.guess)
+        assertEquals(LessonPhase.Predicting, session.phase)
+    }
+
+    @Test
+    fun `a wave finished on the Stage comes back with its selection and receipts`() = runBlocking {
+        val stageClock = BroadcastFrameClock()
+        startSellWave()
+        session.activeSurface = LessonSurface.STAGE
+        startPlayback(stageClock, LessonSurface.STAGE)
+        playFrameAt(ms = 0, frames = stageClock)
+        playFrameAt(ms = LESSON_END_MS, frames = stageClock)
+        session.select(3)
+
+        session.activeSurface = LessonSurface.HOME_VOLUME
+
+        assertEquals(LessonPhase.Finished, session.phase)
+        assertEquals("S3", session.inspection?.order?.trader)
+        assertEquals(PriceMove.Higher, session.verdict?.guess)
+        assertNull("nothing is left for Home to play", session.playbackGenerationFor(LessonSurface.HOME_VOLUME))
+    }
+
     private fun startSellWave() {
         session.predict(PriceMove.Higher)
         session.startSellWave()

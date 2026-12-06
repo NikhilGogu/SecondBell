@@ -5,13 +5,16 @@ import kotlin.math.atan2
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import phd.nikhil.secondbell.content.stage.Footprint
 import phd.nikhil.secondbell.content.stage.PlacementPose
 import phd.nikhil.secondbell.content.stage.StagePoint
 
 class TableFitTest {
 
     private val quarterTurn = (PI / 2).toFloat()
-    private val thirtyDegrees = (PI / 6).toFloat()
+
+    /** The paired exchanges at table size: 0.64 m wide and 0.09 m from plinth to ticket rail. */
+    private val pair = Footprint(widthM = 0.64f, depthM = 0.09f)
 
     @Test
     fun `the lesson stands centred just above the table, facing the viewer`() {
@@ -30,16 +33,40 @@ class TableFitTest {
 
     @Test
     fun `a turned square table still lets the lesson face the viewer`() {
-        val square = table("square", widthM = 1f, depthM = 1f, yawRadians = thirtyDegrees)
+        val square = table("square", widthM = 1f, depthM = 1f, yawRadians = degrees(30))
 
         assertEquals(0f, fitOnTable(square, FOOTPRINT, VIEWER)!!.pose.yawRadians, 1e-6f)
     }
 
     @Test
     fun `a turned desk squares the lesson to its edge when facing the viewer would overhang`() {
-        val desk = table("desk", widthM = 1.2f, depthM = 0.6f, yawRadians = thirtyDegrees)
+        val desk = table("desk", widthM = 1.2f, depthM = 0.6f, yawRadians = degrees(30))
 
-        assertEquals(thirtyDegrees, fitOnTable(desk, FOOTPRINT, VIEWER)!!.pose.yawRadians, 1e-6f)
+        assertEquals(degrees(30), fitOnTable(desk, FOOTPRINT, VIEWER)!!.pose.yawRadians, 1e-6f)
+    }
+
+    @Test
+    fun `a table turned 46 degrees off its long edge still holds the pair along it`() {
+        // Facing the viewer turns the pair diagonally across the table, and squaring it to the nearer edge puts
+        // its width across the table's depth: both overhang.
+        val coffeeTable = table("coffee table", widthM = 0.79f, depthM = 0.48f, yawRadians = degrees(-46))
+
+        assertEquals(degrees(-46), fitOnTable(coffeeTable, pair, VIEWER)!!.pose.yawRadians, 1e-6f)
+    }
+
+    @Test
+    fun `when both edge alignments fit, the one nearer to facing the viewer wins`() {
+        val square = table("square", widthM = 0.92f, depthM = 0.92f, yawRadians = degrees(40))
+
+        assertEquals(degrees(40), fitOnTable(square, FOOTPRINT, VIEWER)!!.pose.yawRadians, 1e-6f)
+    }
+
+    @Test
+    fun `a table that holds the pair only when turned well away from the viewer is not used`() {
+        // Squared to the long edge, the pair would face 65 degrees away from the viewer.
+        val coffeeTable = table("coffee table", widthM = 0.79f, depthM = 0.48f, yawRadians = degrees(-65))
+
+        assertNull(fitOnTable(coffeeTable, pair, VIEWER))
     }
 
     @Test
@@ -80,4 +107,6 @@ class TableFitTest {
         val lookingLeft = PlacementPose(StagePoint(1f, 1.2f, 2f), yawRadians = quarterTurn)
         assertPoseEquals(PlacementPose(StagePoint(-0.2f, 0.7f, 2f), quarterTurn), fallbackPose(lookingLeft))
     }
+
+    private fun degrees(value: Int) = (value * PI / 180).toFloat()
 }

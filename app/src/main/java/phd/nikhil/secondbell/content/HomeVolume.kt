@@ -2,6 +2,7 @@ package phd.nikhil.secondbell.content
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -32,6 +34,14 @@ import phd.nikhil.secondbell.market.Rule
 
 private const val TIME_SCALE_NOTE = "Time is compressed: the five second pause stands for minutes in a real market."
 
+/**
+ * Air between the exchanges and the lesson card. SpatialView raises the exchanges half the volume's
+ * depth in front of the card, and the ticket rail stands further forward still at the bottom of the
+ * canvas, so the default view, which looks down on the rail, sees the tickets over a band of the card's
+ * plane below the canvas. This much keeps the card's top row and its tap targets clear of them.
+ */
+private val RailClearance = 96.dp
+
 // The card matches the dark exchange panels, so light text and the amber of the highlighted
 // ticket keep their contrast whatever room is behind the volume.
 private val CardSurface = Color(0xF2161D23)
@@ -43,7 +53,8 @@ private val UnchosenFill = Color(0x33FFFFFF)
 
 /**
  * The two exchanges above the lesson controls. [onShowReceipt] asks for the receipt window and
- * [onEnterStage] moves the lesson onto a table in the room.
+ * [onEnterStage] moves the lesson onto a table in the room. While the Stage holds the lesson, Home
+ * only says where it went and offers nothing to press, so every lesson tap lands on the Stage card.
  */
 @Composable
 fun HomeVolume(onShowReceipt: () -> Unit, onEnterStage: () -> Unit) {
@@ -54,9 +65,18 @@ fun HomeVolume(onShowReceipt: () -> Unit, onEnterStage: () -> Unit) {
         surface = LessonSurface.HOME_VOLUME,
         onReopen = { audio.playSystem(SpatialSoundEffect.StateSuccess) },
     )
+    if (session.activeSurface == LessonSurface.STAGE) {
+        LessonOnStageNotice()
+    } else {
+        HomeLesson(session = session, onShowReceipt = onShowReceipt, onEnterStage = onEnterStage)
+    }
+}
+
+@Composable
+private fun HomeLesson(session: LessonSession, onShowReceipt: () -> Unit, onEnterStage: () -> Unit) {
     Column(
         modifier = Modifier.fillMaxSize().padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(RailClearance),
     ) {
         val runs = session.runs
         ExchangePair(
@@ -75,11 +95,26 @@ fun HomeVolume(onShowReceipt: () -> Unit, onEnterStage: () -> Unit) {
             canInspect = session.canInspect,
         )
         LessonControls(session = session, onShowReceipt = onShowReceipt, modifier = Modifier.fillMaxWidth()) {
-            LessonActionButton(
-                label = "Place on the table",
-                onClick = onEnterStage,
-                enabled = session.activeSurface == LessonSurface.HOME_VOLUME,
-                disabledReason = "The lesson is on the table",
+            LessonActionButton(label = "Place on the table", onClick = onEnterStage)
+        }
+    }
+}
+
+/** Home while the Stage holds the lesson: where the lesson went and how it comes back, with nothing to press. */
+@Composable
+private fun LessonOnStageNotice() {
+    Box(modifier = Modifier.fillMaxSize().padding(12.dp), contentAlignment = Alignment.Center) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = 560.dp)
+                .background(CardSurface, CardShape)
+                .padding(horizontal = 24.dp, vertical = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Heading("The lesson is in your room")
+            Body(
+                "Carry on with the card there. Back to the window, on that card, brings the lesson " +
+                    "back here just as you left it.",
             )
         }
     }

@@ -4,8 +4,8 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.floor
 import kotlin.math.hypot
-import kotlin.math.roundToInt
 import kotlin.math.sin
 import phd.nikhil.secondbell.content.stage.Footprint
 import phd.nikhil.secondbell.content.stage.PlacementPose
@@ -22,6 +22,9 @@ private const val MAX_TABLE_DISTANCE_M = 3f
 
 /** The cosine of 60 degrees: a table farther off the viewer's heading is beside them, not in front. */
 private const val MIN_AHEAD_COSINE = 0.5f
+
+/** The cosine of 60 degrees: a lesson turned farther from the viewer shows its panels too edge-on to read. */
+private const val MIN_FACING_COSINE = 0.5f
 
 /** Far enough that the whole pair and the control card under it fit in the emulator's field of view. */
 private const val FALLBACK_DISTANCE_M = 1.2f
@@ -59,7 +62,7 @@ internal fun chooseTable(planes: Iterable<DetectedPlane>, footprint: Footprint, 
 /**
  * Where the lesson stands on [plane], or null unless it is an upward table, near and ahead of the [viewer] (whose
  * yaw 0 looks toward -Z), with room for the footprint and its margin. The base is centred just above the surface
- * and faces the viewer, or squares to the nearest table edge when facing them exactly would overhang.
+ * and faces the viewer or, when that would overhang, squares to the table's edges as nearly facing them as fits.
  */
 internal fun fitOnTable(plane: DetectedPlane, footprint: Footprint, viewer: PlacementPose): TableFit? {
     if (!plane.isTable || !plane.facesUp) return null
@@ -68,8 +71,7 @@ internal fun fitOnTable(plane: DetectedPlane, footprint: Footprint, viewer: Plac
     val distance = hypot(dx, dz)
     if (distance > MAX_TABLE_DISTANCE_M || !viewer.isAhead(dx, dz)) return null
     val facingViewer = atan2(-dx, -dz)
-    val yaw = listOf(facingViewer, plane.squareYawNear(facingViewer))
-        .firstOrNull { footprint.fitsOn(plane, it) } ?: return null
+    val yaw = plane.yawsToTry(facingViewer).firstOrNull { footprint.fitsOn(plane, it) } ?: return null
     val base = plane.center.copy(y = plane.center.y + SURFACE_CLEARANCE_M)
     return TableFit(plane, PlacementPose(base, yaw), distance)
 }
@@ -90,9 +92,18 @@ private fun PlacementPose.isAhead(dx: Float, dz: Float): Boolean {
     return alongHeading >= hypot(dx, dz) * MIN_AHEAD_COSINE
 }
 
-/** The yaw square to this plane's edges that is closest to [yaw]. */
-private fun DetectedPlane.squareYawNear(yaw: Float): Float =
-    yawRadians + QUARTER_TURN * ((yaw - yawRadians) / QUARTER_TURN).roundToInt()
+/**
+ * The yaws to try on this plane, nearest to [facing] first: [facing] itself, then the yaw square to the plane's
+ * edges on either side of it, one for each way the footprint can line up with them. A square yaw too far from
+ * [facing] for the lesson to be read is left out.
+ */
+private fun DetectedPlane.yawsToTry(facing: Float): List<Float> {
+    val squareBelow = yawRadians + QUARTER_TURN * floor((facing - yawRadians) / QUARTER_TURN)
+    val squares = listOf(squareBelow, squareBelow + QUARTER_TURN)
+        .filter { cos(it - facing) >= MIN_FACING_COSINE }
+        .sortedBy { abs(it - facing) }
+    return listOf(facing) + squares
+}
 
 /**
  * Whether the footprint plus margin, centred on [plane] and turned to [yaw], stays inside the plane's bounds.

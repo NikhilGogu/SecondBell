@@ -31,9 +31,9 @@ private val LipColor = Color(0xFFE6EBEF)
  */
 internal class PairRig(private val metersPerDp: Float) {
     /**
-     * The bottom centre of the footprint, +y up and +z towards the viewer. It starts enabled: attachment
-     * panels bound under a disabled parent never appear in the emulator, so a Stage host hides the rig by
-     * placing it with a null pose instead.
+     * The bottom centre of the footprint, +y up and +z towards the viewer. It is never disabled, since
+     * attachment panels bound under a disabled parent never appear in the emulator: until a host places
+     * the rig, and whenever a Stage host has no place for it, the root waits at [RootPose.Parked].
      */
     val root = Entity()
 
@@ -50,7 +50,7 @@ internal class PairRig(private val metersPerDp: Float) {
     private val shelf = Shelf(stands.getValue(Rule.PAUSE_AND_REOPEN).origin)
     private val panels = mutableMapOf<PairPanel, Entity>()
     private var attached = false
-    private var shownPose: RootPose? = null
+    private var shownPose = RootPose.Parked
 
     /** Where the pause stand's bell rings from: the middle of its waiting shelf, where the auction happens. */
     val bellAnchor: Entity get() = shelf.bellAnchor
@@ -58,6 +58,7 @@ internal class PairRig(private val metersPerDp: Float) {
     init {
         root.addChild(canvas)
         canvas.transform.setPosition(CanvasCenterFromBase.toMeters())
+        moveRoot(shownPose)
     }
 
     /** Adds the rig to [content] the first time it is called and reports whether it did. */
@@ -87,20 +88,10 @@ internal class PairRig(private val metersPerDp: Float) {
 
     /**
      * For the Stage: the footprint's bottom centre on [pose], turned to face the viewer, with one layout
-     * dp shown [metersPerLayoutDp] long. Nothing shows while [pose] is null.
+     * dp shown [metersPerLayoutDp] long. While [pose] is null the rig is parked out of view.
      */
     fun standAt(pose: PlacementPose?, metersPerLayoutDp: Float) {
-        place(
-            pose?.let {
-                RootPose(
-                    x = it.position.x,
-                    y = it.position.y,
-                    z = it.position.z,
-                    yawDegrees = Math.toDegrees(it.yawRadians.toDouble()).toFloat(),
-                    scale = metersPerLayoutDp / metersPerDp,
-                )
-            },
-        )
+        place(RootPose.onStage(pose, scale = metersPerLayoutDp / metersPerDp))
     }
 
     /** Shows [frame], with any trip of the selected ticket [tripProgress] of the way to its fill. */
@@ -116,19 +107,18 @@ internal class PairRig(private val metersPerDp: Float) {
         root.destroy()
     }
 
-    /** The root's placement as plain numbers, so an unchanged one costs nothing. */
-    private data class RootPose(val x: Float, val y: Float, val z: Float, val yawDegrees: Float, val scale: Float)
-
-    private fun place(pose: RootPose?) {
+    /** Moves the root to [pose] unless it already stands there, so an unchanged placement costs nothing. */
+    private fun place(pose: RootPose) {
         if (pose == shownPose) return
-        if (pose != null) {
-            root.transform
-                .setPosition(Vector3(pose.x, pose.y, pose.z))
-                .setEulerAngles(EulerAngles(yaw = pose.yawDegrees))
-                .setScaleVector(Vector3(pose.scale, pose.scale, pose.scale))
-        }
-        root.enabled = pose != null
+        moveRoot(pose)
         shownPose = pose
+    }
+
+    private fun moveRoot(pose: RootPose) {
+        root.transform
+            .setPosition(Vector3(pose.x, pose.y, pose.z))
+            .setEulerAngles(EulerAngles(yaw = pose.yawDegrees))
+            .setScaleVector(Vector3(pose.scale, pose.scale, pose.scale))
     }
 
     private fun Dp3.toMeters(scale: Float = 1f): Vector3 {
@@ -258,6 +248,28 @@ internal class PairRig(private val metersPerDp: Float) {
                 visible = value
             }
         }
+    }
+}
+
+/** Where the rig's root stands, as plain numbers, so that an unchanged placement compares equal. */
+internal data class RootPose(val x: Float, val y: Float, val z: Float, val yawDegrees: Float, val scale: Float) {
+    companion object {
+        /** Out of view: a kilometre below the floor, where even a viewer looking straight down cannot make it out. */
+        val Parked = RootPose(x = 0f, y = -1_000f, z = 0f, yawDegrees = 0f, scale = 1f)
+
+        /**
+         * On the Stage: the footprint's bottom centre on [pose], turned to face the viewer and shown
+         * [scale] times its laid-out size, or [Parked] while there is no pose.
+         */
+        fun onStage(pose: PlacementPose?, scale: Float): RootPose = pose?.let {
+            RootPose(
+                x = it.position.x,
+                y = it.position.y,
+                z = it.position.z,
+                yawDegrees = Math.toDegrees(it.yawRadians.toDouble()).toFloat(),
+                scale = scale,
+            )
+        } ?: Parked
     }
 }
 

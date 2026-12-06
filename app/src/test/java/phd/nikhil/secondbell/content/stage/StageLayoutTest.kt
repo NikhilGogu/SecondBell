@@ -7,28 +7,10 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.sin
 
 private const val EPSILON = 1e-5f
 
 class StageLayoutTest {
-    @Test
-    fun `an upright head's heading is its yaw`() {
-        for (degrees in listOf(0.0, 30.0, 90.0, 179.0, -45.0)) {
-            val yaw = Math.toRadians(degrees).toFloat()
-            val head = yawQuat(yaw)
-            assertEquals(yaw, headingYaw(head.x, head.y, head.z, head.w), EPSILON)
-        }
-    }
-
-    @Test
-    fun `looking down does not change the heading`() {
-        val yaw = Math.toRadians(40.0).toFloat()
-        val head = yawQuat(yaw) * pitchQuat(Math.toRadians(-30.0).toFloat())
-        assertEquals(yaw, headingYaw(head.x, head.y, head.z, head.w), EPSILON)
-    }
-
     @Test
     fun `the search card floats ahead of the viewer and faces them`() {
         val viewer = PlacementPose(StagePoint(1f, 1.6f, 2f), yawRadians = (PI / 2).toFloat())
@@ -83,26 +65,39 @@ class StageLayoutTest {
         assertFalse(canSearchAgain(PlacementStatus.Searching))
         assertFalse(canSearchAgain(PlacementStatus.Table("plane-1")))
     }
-}
 
-private data class Q(val x: Float, val y: Float, val z: Float, val w: Float) {
-    operator fun times(o: Q) = Q(
-        x = w * o.x + x * o.w + y * o.z - z * o.y,
-        y = w * o.y - x * o.z + y * o.w + z * o.x,
-        z = w * o.z + x * o.y - y * o.x + z * o.w,
-        w = w * o.w - x * o.x - y * o.y - z * o.z,
-    )
-}
+    @Test
+    fun `local and Stage coordinates convert both ways`() {
+        val pose = PlacementPose(StagePoint(0.5f, 0.75f, -1f), yawRadians = 0.3f)
+        val local = StagePoint(0.2f, 0.1f, -0.4f)
+        val roundTrip = pose.toLocal(pose.toStage(local))
+        assertEquals(local.x, roundTrip.x, EPSILON)
+        assertEquals(local.y, roundTrip.y, EPSILON)
+        assertEquals(local.z, roundTrip.z, EPSILON)
+    }
 
-private fun yawQuat(radians: Float) = Q(0f, sin(radians / 2), 0f, cos(radians / 2))
+    @Test
+    fun `the table cue sends the viewer down to the living room's coffee table`() {
+        val viewer = PlacementPose(StagePoint(0f, 1.6f, 0f), yawRadians = 0f)
+        val coffeeTable = PlacementPose(StagePoint(0.12f, 0.55f, -0.41f), yawRadians = -0.28f)
+        assertEquals("Table found. Look down to see the lesson on it.", tableCue(viewer, coffeeTable))
+    }
 
-private fun pitchQuat(radians: Float) = Q(sin(radians / 2), 0f, 0f, cos(radians / 2))
+    @Test
+    fun `the table cue names the side, measured from the viewer's own heading`() {
+        val facingMinusX = PlacementPose(StagePoint(1f, 1.6f, 2f), yawRadians = (PI / 2).toFloat())
+        val aheadAndRight = PlacementPose(StagePoint(0f, 0.75f, 1.2f), yawRadians = 0f)
+        assertEquals("Table found. Look down and to the right to see the lesson on it.", tableCue(facingMinusX, aheadAndRight))
 
-/** The inverse of [toStage]: a Stage-space point in this pose's own frame. */
-private fun PlacementPose.toLocal(point: StagePoint): StagePoint {
-    val dx = point.x - position.x
-    val dz = point.z - position.z
-    val cosYaw = cos(yawRadians)
-    val sinYaw = sin(yawRadians)
-    return StagePoint(dx * cosYaw - dz * sinYaw, point.y - position.y, dx * sinYaw + dz * cosYaw)
+        val seated = PlacementPose(StagePoint(0f, 1f, 0f), yawRadians = 0f)
+        val leftAtEyeLevel = PlacementPose(StagePoint(-0.9f, 0.9f, -1.5f), yawRadians = 0f)
+        assertEquals("Table found. Look to the left to see the lesson on it.", tableCue(seated, leftAtEyeLevel))
+    }
+
+    @Test
+    fun `the table cue names no direction for a lesson straight ahead`() {
+        val seated = PlacementPose(StagePoint(0f, 1f, 0f), yawRadians = 0f)
+        val ahead = PlacementPose(StagePoint(0f, 0.9f, -1.5f), yawRadians = 0f)
+        assertEquals("Table found. The lesson stands on it, just ahead.", tableCue(seated, ahead))
+    }
 }
