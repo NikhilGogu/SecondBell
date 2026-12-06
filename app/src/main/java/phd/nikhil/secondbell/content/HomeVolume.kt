@@ -20,6 +20,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pico.spatial.ui.design.Button
@@ -31,6 +32,10 @@ import com.pico.spatial.ui.platform.LocalAudioEffectPlayer
 import com.pico.spatial.ui.platform.SpatialSoundEffect
 import phd.nikhil.secondbell.content.stage.LessonSurface
 import phd.nikhil.secondbell.market.Rule
+import phd.nikhil.secondbell.news.ui.DeskSourceLabel
+import phd.nikhil.secondbell.news.ui.NewsDeskPanel
+import phd.nikhil.secondbell.news.ui.NewsDeskState
+import phd.nikhil.secondbell.news.ui.rememberNewsDeskState
 
 private const val TIME_SCALE_NOTE = "Time is compressed: the five second pause stands for minutes in a real market."
 
@@ -52,14 +57,17 @@ private val ChosenFill = Color(0xFFFFC94A)
 private val UnchosenFill = Color(0x33FFFFFF)
 
 /**
- * The two exchanges above the lesson controls. [onShowReceipt] asks for the receipt window and
- * [onEnterStage] moves the lesson onto a table in the room. While the Stage holds the lesson, Home
- * only says where it went and offers nothing to press, so every lesson tap lands on the Stage card.
+ * The two exchanges above the lesson card, which on Home also carries the news desk. [onShowReceipt]
+ * asks for the receipt window and [onEnterStage] moves the lesson onto a table in the room. While the
+ * Stage holds the lesson, Home only says where it went and offers nothing to press, so every lesson
+ * tap lands on the Stage card.
  */
 @Composable
 fun HomeVolume(onShowReceipt: () -> Unit, onEnterStage: () -> Unit) {
     val session = LocalLessonSession.current
     val audio = LocalAudioEffectPlayer.current
+    // Remembered above the Stage switch, so a Live request in flight outlasts a trip to the table.
+    val newsDesk = rememberNewsDeskState(session)
     LessonPlaybackDriver(
         session = session,
         surface = LessonSurface.HOME_VOLUME,
@@ -68,12 +76,17 @@ fun HomeVolume(onShowReceipt: () -> Unit, onEnterStage: () -> Unit) {
     if (session.activeSurface == LessonSurface.STAGE) {
         LessonOnStageNotice()
     } else {
-        HomeLesson(session = session, onShowReceipt = onShowReceipt, onEnterStage = onEnterStage)
+        HomeLesson(session = session, newsDesk = newsDesk, onShowReceipt = onShowReceipt, onEnterStage = onEnterStage)
     }
 }
 
 @Composable
-private fun HomeLesson(session: LessonSession, onShowReceipt: () -> Unit, onEnterStage: () -> Unit) {
+private fun HomeLesson(
+    session: LessonSession,
+    newsDesk: NewsDeskState,
+    onShowReceipt: () -> Unit,
+    onEnterStage: () -> Unit,
+) {
     Column(
         modifier = Modifier.fillMaxSize().padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(RailClearance),
@@ -94,7 +107,13 @@ private fun HomeLesson(session: LessonSession, onShowReceipt: () -> Unit, onEnte
             modifier = Modifier.fillMaxWidth().weight(1f),
             canInspect = session.canInspect,
         )
-        LessonControls(session = session, onShowReceipt = onShowReceipt, modifier = Modifier.fillMaxWidth()) {
+        LessonControls(
+            session = session,
+            onShowReceipt = onShowReceipt,
+            modifier = Modifier.fillMaxWidth(),
+            onChooseLesson = newsDesk::chooseLesson,
+            deskPicker = { NewsDeskPanel(newsDesk) },
+        ) {
             LessonActionButton(label = "Place on the table", onClick = onEnterStage)
         }
     }
@@ -121,14 +140,17 @@ private fun LessonOnStageNotice() {
 }
 
 /**
- * The lesson card: the lesson choice beside the host's [navigation] actions, then the step the
- * learner is on. Every surface that shows the lesson uses this card.
+ * The lesson card: the lesson choice beside the host's [navigation] actions, the host's [deskPicker],
+ * then the step the learner is on. Every surface that shows the lesson uses this card, so every
+ * surface names the news card on show and whether its desk is Recorded or Live.
  */
 @Composable
 fun LessonControls(
     session: LessonSession,
     onShowReceipt: () -> Unit,
     modifier: Modifier = Modifier,
+    onChooseLesson: (Lesson) -> Unit = session::chooseLesson,
+    deskPicker: @Composable () -> Unit = {},
     navigation: @Composable RowScope.() -> Unit = {},
 ) {
     Column(
@@ -138,13 +160,10 @@ fun LessonControls(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            LessonPicker(
-                selected = session.runs.lesson,
-                onChoose = session::chooseLesson,
-                modifier = Modifier.weight(1f),
-            )
+            LessonPicker(runs = session.runs, onChoose = onChooseLesson, modifier = Modifier.weight(1f))
             navigation()
         }
+        deskPicker()
         when (session.phase) {
             LessonPhase.Predicting -> PredictionStep(
                 guess = session.guess,
@@ -184,16 +203,38 @@ internal fun LessonActionButton(
 }
 
 @Composable
-private fun LessonPicker(selected: Lesson, onChoose: (Lesson) -> Unit, modifier: Modifier = Modifier) {
+private fun LessonPicker(runs: LessonRuns, onChoose: (Lesson) -> Unit, modifier: Modifier = Modifier) {
     Row(
         modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        val news = runs.news
         Lesson.entries.forEach { lesson ->
-            ChoiceButton(label = lesson.title, chosen = lesson == selected, onChoose = { onChoose(lesson) })
+            ChoiceButton(
+                label = lesson.title,
+                chosen = news == null && lesson == runs.lesson,
+                onChoose = { onChoose(lesson) },
+            )
         }
-        Body(text = selected.summary, modifier = Modifier.weight(1f))
+        if (news == null) {
+            Body(text = runs.lesson.summary, modifier = Modifier.weight(1f))
+        } else {
+            NewsRunTitle(run = news, modifier = Modifier.weight(1f))
+        }
+    }
+}
+
+/** The card both books run and where its desk came from, so a recorded desk never passes for Live. */
+@Composable
+private fun NewsRunTitle(run: NewsRun, modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        DeskSourceLabel(source = run.source)
+        Body(text = run.card.headline, modifier = Modifier.weight(1f))
     }
 }
 
@@ -254,11 +295,17 @@ private fun ResultStep(verdict: Verdict?, onShowReceipt: () -> Unit, onRetry: ()
 
 /** A peer choice that turns the amber of the highlighted ticket once chosen. */
 @Composable
-private fun ChoiceButton(label: String, chosen: Boolean, onChoose: () -> Unit, actionName: String? = null) {
+internal fun ChoiceButton(
+    label: String,
+    chosen: Boolean,
+    onChoose: () -> Unit,
+    modifier: Modifier = Modifier,
+    actionName: String? = null,
+) {
     ToggleButton(
         checked = chosen,
         onCheckedChange = { onChoose() },
-        modifier = Modifier.semantics {
+        modifier = modifier.semantics {
             actionName?.let { contentDescription = it }
             stateDescription = if (chosen) "Chosen" else "Not chosen"
         },
@@ -275,7 +322,13 @@ private fun ChoiceButton(label: String, chosen: Boolean, onChoose: () -> Unit, a
 
 @Composable
 private fun ButtonLabel(text: String) {
-    Text(text = text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+    Text(
+        text = text,
+        fontSize = 18.sp,
+        fontWeight = FontWeight.SemiBold,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
 }
 
 @Composable
@@ -284,7 +337,7 @@ private fun Heading(text: String) {
 }
 
 @Composable
-private fun Body(text: String, modifier: Modifier = Modifier) {
+internal fun Body(text: String, modifier: Modifier = Modifier) {
     Text(
         text = text,
         modifier = modifier,

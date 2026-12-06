@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:secondbell:desk:v1",
+  "title": "Desk v1",
+  "description": "The only shape a recorded desk file or a Live reply may take: the orders a desk proposes for one curated news card. A desk proposes orders only; fills and verdicts come from the exchange rules.",
+  "$comment": "Also required, beyond what JSON Schema can express, and enforced by the app's decoder (news/core/DeskDecoder.kt): at most 4096 bytes of UTF-8 without a byte order mark; no repeated field names; v, lots and offsetTicks written as plain integers, never with a fraction or exponent such as 3.0 or 3e0; cardId equal to the curated card that was requested. Good and bad examples: fixtures/cases.json.",
+  "type": "object",
+  "properties": {
+    "v": { "const": 1 },
+    "cardId": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+      "description": "The curated card the desk reacts to."
+    },
+    "intents": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 4,
+      "items": { "$ref": "#/$defs/intent" },
+      "description": "Intent n, counting from 1, becomes order 400 + n for trader Dn, sent 4200 + 600 (n - 1) ms into the lesson, after the fixed sell wave."
+    }
+  },
+  "required": ["v", "cardId", "intents"],
+  "additionalProperties": false,
+  "$defs": {
+    "intent": {
+      "type": "object",
+      "properties": {
+        "side": { "enum": ["buy", "sell"] },
+        "lots": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3,
+          "description": "Lots of 100 shares."
+        },
+        "offsetTicks": {
+          "type": "integer",
+          "minimum": -2,
+          "maximum": 2,
+          "description": "The limit price in ticks of 50 cents from the 10000-cent reference price."
+        }
+      },
+      "required": ["side", "lots", "offsetTicks"],
+      "additionalProperties": false
+    }
+  }
+}

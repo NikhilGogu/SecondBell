@@ -4,6 +4,13 @@ plugins {
     alias(libs.plugins.compose.compiler)
 }
 
+// Live stays off unless the entrant approves a fixed HTTPS relay and builds with
+// -PsecondBellRelayUrl=https://<relay>. Without it the app has no relay and makes no network calls.
+val relayBaseUrl: String = providers.gradleProperty("secondBellRelayUrl").getOrElse("")
+require(relayBaseUrl.isEmpty() || relayBaseUrl.matches(Regex("""https://[A-Za-z0-9.-]+(:\d+)?(/[A-Za-z0-9._~-]+)*"""))) {
+    "secondBellRelayUrl must be a plain https:// address"
+}
+
 android {
     namespace = "phd.nikhil.secondbell"
     compileSdk = 35
@@ -17,6 +24,7 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters.add("arm64-v8a") }
+        buildConfigField("String", "RELAY_BASE_URL", "\"$relayBaseUrl\"")
     }
 
     buildTypes {
@@ -37,6 +45,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 

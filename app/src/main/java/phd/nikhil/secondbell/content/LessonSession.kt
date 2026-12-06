@@ -22,6 +22,8 @@ import phd.nikhil.secondbell.market.Rule
 import phd.nikhil.secondbell.market.RunResult
 import phd.nikhil.secondbell.market.lessonOrders
 import phd.nikhil.secondbell.market.runMarket
+import phd.nikhil.secondbell.news.DeskSource
+import phd.nikhil.secondbell.news.NewsCard
 import kotlin.math.roundToLong
 
 /** The lesson clock stops here, at the reopening auction. */
@@ -65,9 +67,18 @@ private fun priceMove(keepCents: Double, pauseCents: Double): PriceMove {
     }
 }
 
-/** Both rules run once over the same list of orders. */
-class LessonRuns(val lesson: Lesson) {
-    val orders: List<OrderIntent> = lessonOrders(lesson.buyersReturn)
+/** A news card's validated desk as the orders both books receive, and where that desk came from. */
+data class NewsRun(val card: NewsCard, val source: DeskSource, val orders: List<OrderIntent>)
+
+/**
+ * Both rules run once over the same list of orders: the [lesson]'s own, or a news card's while [news]
+ * is set. A card keeps the lesson chosen before it, so every run still names a lesson.
+ */
+class LessonRuns private constructor(val lesson: Lesson, val news: NewsRun?, val orders: List<OrderIntent>) {
+    constructor(lesson: Lesson) : this(lesson, news = null, orders = lessonOrders(lesson.buyersReturn))
+
+    constructor(lesson: Lesson, news: NewsRun) : this(lesson, news, news.orders)
+
     val keep: RunResult = runMarket(Rule.KEEP_TRADING, orders, LESSON_REFERENCE_PRICE)
     val pause: RunResult = runMarket(Rule.PAUSE_AND_REOPEN, orders, LESSON_REFERENCE_PRICE)
     val reopenAtMs: Long? = pause.events.filterIsInstance<Reopened>().firstOrNull()?.atMs
@@ -134,8 +145,18 @@ class LessonSession {
         }
 
     fun chooseLesson(lesson: Lesson) {
-        if (lesson == runs.lesson) return
+        if (runs.news == null && lesson == runs.lesson) return
         runs = LessonRuns(lesson)
+        restart()
+    }
+
+    /**
+     * The one way a news desk reaches the books: both exchanges take [run]'s orders and the learner
+     * starts again from the prediction. Callers pass only validated desks, and a desk that arrives by
+     * itself after a wave has started waits for the learner's tap instead.
+     */
+    fun installDesk(run: NewsRun) {
+        runs = LessonRuns(runs.lesson, run)
         restart()
     }
 

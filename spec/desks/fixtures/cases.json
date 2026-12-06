@@ -1,0 +1,482 @@
+{
+  "v": 1,
+  "maxBytes": 4096,
+  "cases": [
+    {
+      "file": "good/ostrel-restart.json",
+      "cardId": "ostrel-restart",
+      "valid": true,
+      "desk": {
+        "v": 1,
+        "cardId": "ostrel-restart",
+        "intents": [
+          {
+            "side": "buy",
+            "lots": 3,
+            "offsetTicks": 1
+          },
+          {
+            "side": "buy",
+            "lots": 2,
+            "offsetTicks": 0
+          },
+          {
+            "side": "buy",
+            "lots": 2,
+            "offsetTicks": -1
+          }
+        ]
+      }
+    },
+    {
+      "file": "good/quillon-costs.json",
+      "cardId": "quillon-costs",
+      "valid": true,
+      "desk": {
+        "v": 1,
+        "cardId": "quillon-costs",
+        "intents": [
+          {
+            "side": "buy",
+            "lots": 2,
+            "offsetTicks": 0
+          },
+          {
+            "side": "buy",
+            "lots": 2,
+            "offsetTicks": -2
+          },
+          {
+            "side": "sell",
+            "lots": 1,
+            "offsetTicks": 2
+          }
+        ]
+      }
+    },
+    {
+      "file": "good/varden-grounded.json",
+      "cardId": "varden-grounded",
+      "valid": true,
+      "desk": {
+        "v": 1,
+        "cardId": "varden-grounded",
+        "intents": [
+          {
+            "side": "sell",
+            "lots": 3,
+            "offsetTicks": -2
+          },
+          {
+            "side": "sell",
+            "lots": 2,
+            "offsetTicks": -1
+          },
+          {
+            "side": "sell",
+            "lots": 2,
+            "offsetTicks": 0
+          },
+          {
+            "side": "sell",
+            "lots": 1,
+            "offsetTicks": 1
+          }
+        ]
+      }
+    },
+    {
+      "file": "good/pretty-printed.json",
+      "cardId": "ostrel-restart",
+      "valid": true,
+      "desk": {
+        "v": 1,
+        "cardId": "ostrel-restart",
+        "intents": [
+          {
+            "side": "buy",
+            "lots": 3,
+            "offsetTicks": 1
+          },
+          {
+            "side": "buy",
+            "lots": 2,
+            "offsetTicks": 0
+          },
+          {
+            "side": "buy",
+            "lots": 2,
+            "offsetTicks": -1
+          }
+        ]
+      }
+    },
+    {
+      "file": "good/reordered-fields.json",
+      "cardId": "ostrel-restart",
+      "valid": true,
+      "desk": {
+        "v": 1,
+        "cardId": "ostrel-restart",
+        "intents": [
+          {
+            "side": "buy",
+            "lots": 3,
+            "offsetTicks": 1
+          },
+          {
+            "side": "buy",
+            "lots": 2,
+            "offsetTicks": 0
+          },
+          {
+            "side": "buy",
+            "lots": 2,
+            "offsetTicks": -1
+          }
+        ]
+      }
+    },
+    {
+      "file": "good/escaped-text.json",
+      "cardId": "ostrel-restart",
+      "valid": true,
+      "desk": {
+        "v": 1,
+        "cardId": "ostrel-restart",
+        "intents": [
+          {
+            "side": "buy",
+            "lots": 3,
+            "offsetTicks": 1
+          },
+          {
+            "side": "buy",
+            "lots": 2,
+            "offsetTicks": 0
+          },
+          {
+            "side": "buy",
+            "lots": 2,
+            "offsetTicks": -1
+          }
+        ]
+      }
+    },
+    {
+      "file": "good/at-size-limit.json",
+      "cardId": "ostrel-restart",
+      "valid": true,
+      "desk": {
+        "v": 1,
+        "cardId": "ostrel-restart",
+        "intents": [
+          {
+            "side": "buy",
+            "lots": 3,
+            "offsetTicks": 1
+          },
+          {
+            "side": "buy",
+            "lots": 2,
+            "offsetTicks": 0
+          },
+          {
+            "side": "buy",
+            "lots": 2,
+            "offsetTicks": -1
+          }
+        ]
+      }
+    },
+    {
+      "file": "good/edge-values.json",
+      "cardId": "varden-grounded",
+      "valid": true,
+      "desk": {
+        "v": 1,
+        "cardId": "varden-grounded",
+        "intents": [
+          {
+            "side": "buy",
+            "lots": 1,
+            "offsetTicks": -2
+          },
+          {
+            "side": "buy",
+            "lots": 3,
+            "offsetTicks": 2
+          },
+          {
+            "side": "sell",
+            "lots": 1,
+            "offsetTicks": -2
+          },
+          {
+            "side": "sell",
+            "lots": 3,
+            "offsetTicks": 2
+          }
+        ]
+      }
+    },
+    {
+      "file": "bad/oversized.json",
+      "cardId": "ostrel-restart",
+      "valid": false,
+      "rule": "size"
+    },
+    {
+      "file": "bad/byte-order-mark.json",
+      "cardId": "ostrel-restart",
+      "valid": false,
+      "rule": "encoding"
+    },
+    {
+      "file": "bad/invalid-utf8.json",
+      "cardId": "ostrel-restart",
+      "valid": false,
+      "rule": "encoding"
+    },
+    {
+      "file": "bad/empty.json",
+      "cardId": "ostrel-restart",
+      "valid": false,
+      "rule": "syntax"
+    },
+    {
+      "file": "bad/truncated.json",
+      "cardId": "ostrel-restart",
+      "valid": false,
+      "rule": "syntax"
+    },
+    {
+      "file": "bad/trailing-comma.json",
+      "cardId": "ostrel-restart",
+      "valid": false,
+      "rule": "syntax"
+    },
+    {
+      "file": "bad/single-quotes.json",
+      "cardId": "ostrel-restart",
+      "valid": false,
+      "rule": "syntax"
+    },
+    {
+      "file": "bad/comment.json",
+      "cardId": "ostrel-restart",
+      "valid": false,
+      "rule": "syntax"
+    },
+    {
+      "file": "bad/trailing-content.json",
+      "cardId": "ostrel-restart",
+      "valid": false,
+      "rule": "syntax"
+    },
+    {
+      "file": "bad/nan.json",
+      "cardId": "ostrel-restart",
+      "valid": false,
+      "rule": "syntax"
+    },
+    {
+      "file": "bad/deep-nesting.json",
+      "cardId": "ostrel-restart",
+      "valid": false,
+      "rule": "syntax"
+    },
+    {
+      "file": "bad/not-an-object.json",
+      "cardId": "ostrel-restart",
+      "valid": false,
+      "rule": "fields"
+    },
+    {
+      "file": "bad/null-document.json",
+      "cardId": "ostrel-restart",
+      "valid": false,
+      "rule": "fields"
+    },
+    {
+      "file": "bad/unknown-field.json",
+      "cardId": "ostrel-restart",
+      "valid": false,
+      "rule": "fields"
+    },
+    {
+      "file": "bad/unknown-intent-field.json",
+      "cardId": "ostrel-restart",
+      "valid": false,
+      "rule": "fields"
+    },
+    {
+      "file": "bad/missing-version.json",
+      "cardId": "ostrel-restart",
+      "valid": false,
+      "rule": "fields"
+    },
+    {
+      "file": "bad/missing-card.json",
+      "cardId": "ostrel-restart",
+      "valid": false,
+      "rule": "fields"
+    },
+    {
+      "file": "bad/missing-intents.json",
+      "cardId": "ostrel-restart",
+      "valid": false,
+      "rule": "fields"
+    },
+    {
+      "file": "bad/missing-lots.json",
+      "cardId": "ostrel-restart",
+      "valid": false,
+      "rule": "fields"
+    },
+    {
+      "file": "bad/repeated-field.json",
+      "cardId": "ostrel-restart",
+      "valid": false,
+      "rule": "fields"
+    },
+    {
+      "file": "bad/version-2.json",
+      "cardId": "ostrel-restart",
+      "valid": false,
+      "rule": "version"
+    },
+    {
+      "file": "bad/version-text.json",
+      "cardId": "ostrel-restart",
+      "valid": false,
+      "rule": "version"
+    },
+    {
+      "file": "bad/other-card.json",
+      "cardId": "ostrel-restart",
+      "valid": false,
+      "rule": "card"
+    },
+    {
+      "file": "bad/uncurated-card.json",
+      "cardId": "nimbus-merger",
+      "valid": false,
+      "rule": "card"
+    },
+    {
+      "file": "bad/card-in-capitals.json",
+      "cardId": "ostrel-restart",
+      "valid": false,
+      "rule": "card"
+    },
+    {
+      "file": "bad/card-number.json",
+      "cardId": "ostrel-restart",
+      "valid": false,
+      "rule": "card"
+    },
+    {
+      "file": "bad/no-intents.json",
+      "cardId": "ostrel-restart",
+      "valid": false,
+      "rule": "intents"
+    },
+    {
+      "file": "bad/five-intents.json",
+      "cardId": "ostrel-restart",
+      "valid": false,
+      "rule": "intents"
+    },
+    {
+      "file": "bad/intents-object.json",
+      "cardId": "ostrel-restart",
+      "valid": false,
+      "rule": "intents"
+    },
+    {
+      "file": "bad/intent-list.json",
+      "cardId": "ostrel-restart",
+      "valid": false,
+      "rule": "intents"
+    },
+    {
+      "file": "bad/side-capitals.json",
+      "cardId": "ostrel-restart",
+      "valid": false,
+      "rule": "side"
+    },
+    {
+      "file": "bad/side-hold.json",
+      "cardId": "ostrel-restart",
+      "valid": false,
+      "rule": "side"
+    },
+    {
+      "file": "bad/lots-zero.json",
+      "cardId": "ostrel-restart",
+      "valid": false,
+      "rule": "lots"
+    },
+    {
+      "file": "bad/lots-four.json",
+      "cardId": "ostrel-restart",
+      "valid": false,
+      "rule": "lots"
+    },
+    {
+      "file": "bad/lots-text.json",
+      "cardId": "ostrel-restart",
+      "valid": false,
+      "rule": "lots"
+    },
+    {
+      "file": "bad/lots-fraction.json",
+      "cardId": "ostrel-restart",
+      "valid": false,
+      "rule": "lots"
+    },
+    {
+      "file": "bad/lots-decimal-point.json",
+      "cardId": "ostrel-restart",
+      "valid": false,
+      "rule": "lots"
+    },
+    {
+      "file": "bad/lots-exponent.json",
+      "cardId": "ostrel-restart",
+      "valid": false,
+      "rule": "lots"
+    },
+    {
+      "file": "bad/lots-null.json",
+      "cardId": "ostrel-restart",
+      "valid": false,
+      "rule": "lots"
+    },
+    {
+      "file": "bad/lots-huge.json",
+      "cardId": "ostrel-restart",
+      "valid": false,
+      "rule": "lots"
+    },
+    {
+      "file": "bad/offset-three.json",
+      "cardId": "ostrel-restart",
+      "valid": false,
+      "rule": "offsetTicks"
+    },
+    {
+      "file": "bad/offset-minus-three.json",
+      "cardId": "ostrel-restart",
+      "valid": false,
+      "rule": "offsetTicks"
+    },
+    {
+      "file": "bad/offset-boolean.json",
+      "cardId": "ostrel-restart",
+      "valid": false,
+      "rule": "offsetTicks"
+    }
+  ]
+}

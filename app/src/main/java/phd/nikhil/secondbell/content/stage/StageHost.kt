@@ -48,7 +48,10 @@ import com.pico.spatial.ui.foundation.material.backgroundMaterial
 import com.pico.spatial.ui.platform.LengthUnit
 import com.pico.spatial.ui.platform.LocalPhysicalLengthConverter
 import com.pico.spatial.ui.platform.containers.closeStage
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -83,6 +86,12 @@ private const val HEAD_POSE_WAIT_MS = 2_000L
 
 /** The head is read this often while the Stage is open, so a search starts promptly once tracking is ready. */
 private const val HEAD_READ_INTERVAL_MS = 100L
+
+/**
+ * How long a placed lesson waits for the bell. The bell has been loading since the Stage opened, so one still
+ * not ready this long after the lesson is placed is taken as stuck and stays silent.
+ */
+private const val BELL_WAIT_MS = 3_000L
 
 /**
  * Floor-relative eye heights, from a viewer sitting low to a tall one standing. A tracker that is not following
@@ -163,8 +172,8 @@ class StageEntry {
  * The lesson in Full Space: the exchange pair stands on a table, or in front of the viewer when no
  * table fits, with the lesson controls beside it. Once the lesson stands somewhere and the bell is
  * ready, or known to stay silent, the Stage drives the shared lesson and the pause stand rings the
- * exchange bell at each live reopening; until then the lesson time waits. [onShowReceipt] asks for
- * the app's one receipt window.
+ * exchange bell at each live reopening; until then the lesson time waits, though never more than
+ * [BELL_WAIT_MS] for the bell. [onShowReceipt] asks for the app's one receipt window.
  */
 @Composable
 fun StageHost(onShowReceipt: () -> Unit) {
@@ -172,9 +181,11 @@ fun StageHost(onShowReceipt: () -> Unit) {
     val bell = rememberStageBell()
     ClaimLessonSurface(session)
 
-    val search = rememberTableSearch()
+    val viewer = remember { ViewerReader() }
+    val search = rememberTableSearch(viewer)
     val rigPose by search.pose.collectAsState()
     val status by search.status.collectAsState()
+    LaunchedEffect(search, bell) { limitBellWait(search.pose, bell) }
     if (canDriveLesson(rigPose, bell.state)) {
         LessonPlaybackDriver(session, LessonSurface.STAGE, onReopen = bell::ring)
     }
@@ -196,15 +207,25 @@ fun StageHost(onShowReceipt: () -> Unit) {
         onBellAnchor = bell::attachTo,
     )
     StageControls(session, rigPose, status, search, onShowReceipt)
-    TableCue(tableRig = rigPose.takeIf { status is PlacementStatus.Table }, search.origin, search.viewer)
+    TableCue(tableRig = rigPose.takeIf { status is PlacementStatus.Table }, search.origin, viewer)
 }
 
 /**
  * Whether the Stage may move the lesson clock: only once the lesson stands somewhere to be watched and the bell
- * is prepared or has failed for good, so a reopening is never spent on the search or the bell's preload.
+ * is prepared or will stay silent, so a reopening is never spent on the search or the bell's preload.
  */
 internal fun canDriveLesson(rigPose: PlacementPose?, bell: BellState): Boolean =
     rigPose != null && bell != BellState.Loading
+
+/**
+ * Once the lesson is first placed, gives the bell [waitMs] to settle and then lets the lesson play without it: a sound
+ * that never loads or a pause stand that never enters the scene would otherwise hold the lesson time for good.
+ */
+internal suspend fun limitBellWait(rigPose: Flow<PlacementPose?>, bell: StageBell, waitMs: Long = BELL_WAIT_MS) {
+    rigPose.first { it != null }
+    delay(waitMs)
+    bell.stopWaiting()
+}
 
 /** Hands the lesson clock to the Stage while it is open and back to Home when it closes. */
 @Composable
@@ -243,7 +264,7 @@ private fun StageControls(
             status = currentStatus,
             placed = placed,
             onShowReceipt = onShowReceipt,
-            onRetry = { scope.launch { search.retry() } },
+            onRetry = search::retry,
             onLeave = { scope.launch { closeStage() } },
             modifier = Modifier.onSizeChanged { size ->
                 if (size.width > 0) cardHeightM = CARD_WIDTH_M * size.height / size.width
@@ -480,10 +501,16 @@ private class ViewerReader {
         head.latestData?.hmdPose?.toHeadPose()?.takeIf { head.state == DataProvider.State.STARTED && it.isUsable() }
 }
 
-/** One table search per Stage visit, each started from where the viewer stands at that moment. */
-private class TableSearch(private val controller: PlacementController) {
-    val viewer = ViewerReader()
-
+/**
+ * One table search per Stage visit, each started from where the viewer stands at that moment: [awaitViewer] gives
+ * that pose once a valid head sample arrives or the wait for one ends.
+ */
+internal class TableSearch(
+    private val controller: PlacementController,
+    private val scope: CoroutineScope,
+    private val awaitViewer: suspend () -> PlacementPose,
+    private val log: (String) -> Unit = {},
+) {
     val pose get() = controller.pose
     val status get() = controller.status
 
@@ -491,37 +518,48 @@ private class TableSearch(private val controller: PlacementController) {
     var origin by mutableStateOf<PlacementPose?>(null)
         private set
 
-    /** Keeps the controller's viewer current while the Stage is open, so a lost table falls back in front of them. */
-    suspend fun followViewer() {
-        viewer.follow { head -> controller.updateViewer(head.viewer) }
-    }
+    private var pendingRetry: Job? = null
 
     suspend fun start(permissionGranted: Boolean) {
         controller.start(permissionGranted, EXCHANGE_PAIR_FOOTPRINT, newOrigin())
     }
 
-    suspend fun retry() {
-        controller.retry(newOrigin())
+    /** Searches again from where the viewer stands, ignoring calls until that search reaches the controller. */
+    fun retry() {
+        if (pendingRetry?.isActive == true) return
+        pendingRetry = scope.launch { controller.retry(newOrigin()) }
+    }
+
+    /** Keeps the controller's viewer current, so a lost table falls back in front of them. */
+    fun updateViewer(viewer: PlacementPose) {
+        controller.updateViewer(viewer)
     }
 
     fun dispose() {
         controller.dispose()
     }
 
-    private suspend fun newOrigin(): PlacementPose = viewer.awaitViewer().also { pose ->
+    private suspend fun newOrigin(): PlacementPose = awaitViewer().also { pose ->
         origin = pose
-        Log.i(TAG, "Table search from $pose")
+        log("Table search from $pose")
     }
 }
 
 /** Asks for spatial data as the Stage opens; a denial still places the lesson, in front of the viewer. */
 @Composable
-private fun rememberTableSearch(): TableSearch {
+private fun rememberTableSearch(viewer: ViewerReader): TableSearch {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    val search = remember { TableSearch(createTablePlacementController(scope)) }
+    val search = remember(viewer) {
+        TableSearch(
+            controller = createTablePlacementController(scope),
+            scope = scope,
+            awaitViewer = viewer::awaitViewer,
+            log = { message -> Log.i(TAG, message) },
+        )
+    }
     DisposableEffect(search) { onDispose(search::dispose) }
-    LaunchedEffect(search) { search.followViewer() }
+    LaunchedEffect(search) { viewer.follow { head -> search.updateViewer(head.viewer) } }
     LaunchedEffect(search) { search.start(permissionGranted = context.requestSpatialData()) }
     return search
 }

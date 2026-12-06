@@ -98,7 +98,7 @@ fun ReceiptPanel() {
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
         if (inspection == null) {
-            AwaitingInspection(session.runs.lesson)
+            AwaitingInspection(title = session.runs.news?.card?.headline ?: session.runs.lesson.title)
         } else {
             OrderSummary(inspection.order)
             ExchangeReceipts(inspection)
@@ -109,11 +109,11 @@ fun ReceiptPanel() {
 
 /** Shown before the wave ends, so Try again or a lesson switch clears an open receipt at once. */
 @Composable
-private fun AwaitingInspection(lesson: Lesson) {
+private fun AwaitingInspection(title: String) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(text = "Receipts", style = PicoTheme.typography.headlineMedium)
         Text(
-            text = "${lesson.title}: when the sell wave ends, pinch a ticket to see what that order got on " +
+            text = "$title: when the sell wave ends, pinch a ticket to see what that order got on " +
                 "each exchange.",
             style = PicoTheme.typography.bodyLarge,
         )

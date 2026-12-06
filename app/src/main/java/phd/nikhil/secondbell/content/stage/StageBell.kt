@@ -31,7 +31,7 @@ enum class BellState {
     /** Prepared on the pause stand, so a ring plays at once. */
     Ready,
 
-    /** The sound could not be loaded or prepared, so every reopening stays silent. */
+    /** The sound could not be loaded or prepared in time, so every reopening stays silent. */
     Silent,
 }
 
@@ -45,7 +45,10 @@ class StageBell {
     private var anchor: Entity? = null
     private var player: AudioPlayerController? = null
 
-    /** Loading until the bell is ready or known to stay silent. Stage playback waits for it to settle. */
+    /**
+     * Loading until the bell is ready or known to stay silent. Stage playback waits for it to settle, and
+     * [stopWaiting] ends that wait.
+     */
     var state by mutableStateOf(BellState.Loading)
         private set
 
@@ -57,6 +60,11 @@ class StageBell {
     /** A failed load is final, so the lesson plays on without the bell. */
     fun onLoadFailed() {
         state = BellState.Silent
+    }
+
+    /** Gives up on a bell still loading: it stays silent, and a sound or stand that arrives later is ignored. */
+    fun stopWaiting() {
+        if (state == BellState.Loading) state = BellState.Silent
     }
 
     /** Makes [entity] the source of the bell. */

@@ -2,6 +2,8 @@ package phd.nikhil.secondbell.content.stage
 
 import androidx.compose.runtime.BroadcastFrameClock
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.yield
@@ -25,6 +27,21 @@ class StagePlaybackTest {
     fun `a placed lesson plays with a ready bell, and without one that failed to load`() {
         assertTrue(canDriveLesson(TablePose, BellState.Ready))
         assertTrue(canDriveLesson(TablePose, BellState.Silent))
+    }
+
+    @Test
+    fun `a placed lesson stops waiting for a bell that never loads or never gets its stand`() = runBlocking {
+        val bell = StageBell()
+        val rigPose = MutableStateFlow<PlacementPose?>(null)
+        val bellWait = launch { limitBellWait(rigPose, bell, waitMs = 20) }
+        delay(100)
+        assertEquals("the wait starts once the lesson is placed", BellState.Loading, bell.state)
+
+        rigPose.value = TablePose
+        assertFalse(canDriveLesson(rigPose.value, bell.state))
+        bellWait.join()
+        assertEquals(BellState.Silent, bell.state)
+        assertTrue(canDriveLesson(rigPose.value, bell.state))
     }
 
     @Test

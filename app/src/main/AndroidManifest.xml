@@ -5,6 +5,9 @@
     <!-- Plane tracking finds a table for the lesson in Full Space. -->
     <uses-permission android:name="com.picovr.permission.SPATIAL_DATA" />
 
+    <!-- Only the Live desk uses the network, and only in a build given an approved relay address. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
     <application
         android:name=".platform.SpatialApplication"
         android:dataExtractionRules="@xml/data_extraction_rules"

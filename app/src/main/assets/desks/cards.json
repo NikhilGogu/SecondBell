@@ -1,0 +1,20 @@
+{
+  "v": 1,
+  "cards": [
+    {
+      "id": "ostrel-restart",
+      "headline": "Ostrel Power says its main plant is running again",
+      "context": "A report this morning said Ostrel's largest power plant would be shut for months. The company says a fault stopped it for an hour, engineers have fixed it, and its plans for the year are unchanged."
+    },
+    {
+      "id": "quillon-costs",
+      "headline": "Quillon Foods meets its sales goal but warns that costs are rising",
+      "context": "Quillon sold as much as it promised this season. It also says flour and shipping now cost more, so its profit next year may be smaller than planned."
+    },
+    {
+      "id": "varden-grounded",
+      "headline": "Varden Air grounds its newest jets for safety checks",
+      "context": "Inspectors found a wiring fault on Varden's newest planes. The jets stay on the ground until each one has been checked, which the airline says could take weeks."
+    }
+  ]
+}
