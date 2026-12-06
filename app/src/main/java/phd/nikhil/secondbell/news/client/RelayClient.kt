@@ -22,8 +22,11 @@ fun interface DeskTransport {
     suspend fun post(body: ByteArray, readLimit: Int): RelayResponse
 }
 
-/** Why a Live request produced no desk. */
-enum class LiveFailure { TIMED_OUT, RATE_LIMITED, SWITCHED_OFF, UNREACHABLE, INVALID_REPLY, RELAY_ERROR }
+/**
+ * Why a Live request produced no desk. A relay status names only what is certain: a 502 or a 503 has
+ * more than one cause, so those and every other refusal read as [UNAVAILABLE].
+ */
+enum class LiveFailure { UNAVAILABLE, TIMED_OUT, RATE_LIMITED, UNREACHABLE, INVALID_REPLY }
 
 sealed interface LiveResult {
     data class Answered(val desk: Desk) : LiveResult
@@ -56,10 +59,8 @@ class RelayClient(
     private fun RelayResponse.toResult(cardId: String): LiveResult = when (status) {
         200 -> decodeBody(cardId)
         429 -> LiveResult.Failed(LiveFailure.RATE_LIMITED)
-        502 -> LiveResult.Failed(LiveFailure.INVALID_REPLY)
-        503 -> LiveResult.Failed(LiveFailure.SWITCHED_OFF)
         504 -> LiveResult.Failed(LiveFailure.TIMED_OUT)
-        else -> LiveResult.Failed(LiveFailure.RELAY_ERROR)
+        else -> LiveResult.Failed(LiveFailure.UNAVAILABLE)
     }
 
     private fun RelayResponse.decodeBody(cardId: String): LiveResult {

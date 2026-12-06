@@ -17,7 +17,8 @@ import phd.nikhil.secondbell.news.DeskSource
 private val LabelShape = RoundedCornerShape(50)
 private val LabelInk = Color(0xFF1C1B1F)
 
-// Grey for a reviewed recording and mint for Live, both far from the amber of a chosen button.
+// Grey for a reviewed recording and mint for Live, both far from the amber of a chosen button. The label
+// sits beside the run title and is sized to stay legible with it in the 864 px demo capture.
 private val RecordedFill = Color(0xFFC5CED6)
 private val LiveFill = Color(0xFF6FE3B4)
 
@@ -33,9 +34,9 @@ fun DeskSourceLabel(source: DeskSource, modifier: Modifier = Modifier) {
         modifier = modifier
             .semantics { contentDescription = "$label desk" }
             .background(fill, LabelShape)
-            .padding(horizontal = 12.dp, vertical = 4.dp),
+            .padding(horizontal = 14.dp, vertical = 4.dp),
         color = LabelInk,
-        fontSize = 16.sp,
+        fontSize = 20.sp,
         fontWeight = FontWeight.Bold,
     )
 }

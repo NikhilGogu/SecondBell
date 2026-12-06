@@ -12,15 +12,22 @@ import javax.net.ssl.HttpsURLConnection
 /** Connecting, and each read, gives up inside the client's total wait. */
 private const val SOCKET_TIMEOUT_MS = 8_000
 
+/** The one path the relay serves. Nothing strips a prefix in front of it, so the build gives only an origin. */
+private const val DESK_PATH = "/v1/desk"
+
 /**
- * Posts desk requests to the relay's fixed HTTPS endpoint. Only a build given the entrant's approved
- * relay address creates one, so every other build never opens a socket.
+ * Posts desk requests to `/v1/desk` on [relayOrigin], an `https://host` or `https://host:port` with no
+ * path. Only a build given the entrant's approved relay creates one, so every other build never opens
+ * a socket.
  */
-class HttpsDeskTransport(relayBaseUrl: String) : DeskTransport {
-    private val endpoint = URL("${relayBaseUrl.trimEnd('/')}/v1/desk")
+class HttpsDeskTransport(relayOrigin: String) : DeskTransport {
+    private val endpoint = URL("$relayOrigin$DESK_PATH")
 
     init {
-        require(endpoint.protocol == "https") { "The relay must be reached over HTTPS" }
+        val originOnly = endpoint.path == DESK_PATH && endpoint.query == null && endpoint.userInfo == null
+        require(endpoint.protocol == "https" && originOnly) {
+            "The relay must be an https:// origin with no path, query or user name"
+        }
     }
 
     override suspend fun post(body: ByteArray, readLimit: Int): RelayResponse = withContext(Dispatchers.IO) {

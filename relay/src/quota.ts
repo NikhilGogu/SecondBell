@@ -5,7 +5,10 @@ export type Reservation =
   | { granted: true; leaseId: string }
   | { granted: false; reason: "allowance" | "client" | "busy" };
 
-/** How long a lease outlives the provider deadline before the ledger reclaims it. */
+/**
+ * How long a lease outlives the provider deadline. A call the relay stopped waiting for keeps its
+ * slot until then, which limits relay attempts in flight; it does not prove the provider stopped.
+ */
 const LEASE_GRACE_MS = 5_000;
 
 const SCHEMA = `
@@ -18,9 +21,9 @@ const SCHEMA = `
 
 /**
  * The one record of Live usage: a sliding window per client, a lifetime allowance for the whole
- * demo and a cap on provider calls in flight. A Durable Object runs one call at a time, and each
- * reservation checks and records in a single synchronous transaction, so two requests can never
- * both take the last slot.
+ * demo and a cap on relay attempts in flight. The allowance is spent at reservation and never
+ * refunded. A Durable Object runs one call at a time, and each reservation checks and records in a
+ * single synchronous transaction, so two requests can never both take the last slot.
  */
 export class QuotaLedger extends DurableObject<Env> {
   private readonly sql: SqlStorage;
@@ -55,6 +58,7 @@ export class QuotaLedger extends DurableObject<Env> {
     });
   }
 
+  /** Frees a slot before its lease expires, once the relay knows the provider call is over. */
   release(leaseId: string): void {
     this.sql.exec("DELETE FROM leases WHERE id = ?", leaseId);
   }

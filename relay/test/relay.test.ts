@@ -1,7 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CARDS } from "../src/cards";
 import { ConfigError, type Env } from "../src/config";
-import type { DeskProvider } from "../src/provider";
+import { UnusableAnswer, type DeskProvider } from "../src/provider";
 import { QuotaLedger } from "../src/quota";
 import { handleDeskRequest, type LiveRelay, type QuotaGate } from "../src/relay";
 import { BUY_ONE, desk, deskRequest, rpcGate, testEnv } from "./support/harness";
@@ -9,6 +9,9 @@ import { sqliteState } from "./support/sqlite-state";
 
 const [CARD] = CARDS.keys();
 const REQUEST = { v: 1, cardId: CARD };
+const DESK_URL = "https://second-bell-relay.example.workers.dev/v1/desk";
+/** How long a lease lasts under the test limits: PROVIDER_TIMEOUT_MS plus the ledger's 5 s grace. */
+const LEASE_MS = 8_000 + 5_000;
 
 type Reply = (cardId: string, signal: AbortSignal) => Promise<string>;
 
@@ -44,8 +47,25 @@ async function statusOf(response: Promise<Response>): Promise<number> {
   return (await response).status;
 }
 
+/** A desk request with a raw body, which the harness would otherwise encode as JSON text. */
+function rawRequest(body: BodyInit, contentType = "application/json"): Request {
+  return new Request(DESK_URL, { method: "POST", headers: { "Content-Type": contentType }, body, duplex: "half" } as RequestInit);
+}
+
+function throwing(error: Error): Reply {
+  return async () => {
+    throw error;
+  };
+}
+
+let logs: ReturnType<typeof vi.spyOn<Console, "error">>;
+
 beforeEach(() => {
-  vi.spyOn(console, "error").mockImplementation(() => {});
+  logs = vi.spyOn(console, "error").mockImplementation(() => {});
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 
 describe("kill switch", () => {
@@ -77,6 +97,7 @@ describe("kill switch", () => {
       throw new ConfigError("GLOBAL_LIMIT must be a whole number from 1 to 500");
     });
     expect(response.status).toBe(503);
+    expect(logs.mock.calls).toEqual([["live_settings_unusable"]]);
   });
 });
 
@@ -90,6 +111,10 @@ describe("requests", () => {
     ["version 2", JSON.stringify({ v: 2, cardId: CARD })],
     ["a numeric cardId", JSON.stringify({ v: 1, cardId: 7 })],
     ["a cardId with spaces", JSON.stringify({ v: 1, cardId: "lamp recall" })],
+    ["a repeated cardId", `{"v":1,"cardId":"not-a-card","cardId":"${CARD}"}`],
+    ["v written as 1.0", `{"v":1.0,"cardId":"${CARD}"}`],
+    ["v written as 1e0", `{"v":1e0,"cardId":"${CARD}"}`],
+    ["a byte order mark", `\uFEFF${JSON.stringify(REQUEST)}`],
   ])("rejects %s with 400, using no quota and no provider", async (_, body) => {
     const relay = relayWith();
     expect(await statusOf(relay.send(deskRequest(body)))).toBe(400);
@@ -107,12 +132,44 @@ describe("requests", () => {
         controller.close();
       },
     });
-    const request = new Request("https://second-bell-relay.example.workers.dev/v1/desk", {
-      method: "POST",
-      body,
-      duplex: "half",
-    } as RequestInit);
-    expect(await statusOf(relay.send(request))).toBe(400);
+    expect(await statusOf(relay.send(rawRequest(body)))).toBe(400);
+  });
+
+  it.each([
+    ["text/plain", "text/plain"],
+    ["a form", "application/x-www-form-urlencoded"],
+    ["JSON declared as Latin-1", "application/json; charset=latin1"],
+    ["no media type", ""],
+  ])("rejects %s with 400 before reserving", async (_, contentType) => {
+    const relay = relayWith();
+    expect(await statusOf(relay.send(rawRequest(JSON.stringify(REQUEST), contentType)))).toBe(400);
+    expect(relay.quota.reserve).not.toHaveBeenCalled();
+  });
+
+  it("accepts JSON declared as UTF-8", async () => {
+    const relay = relayWith();
+    expect(await statusOf(relay.send(rawRequest(JSON.stringify(REQUEST), "application/json; charset=UTF-8")))).toBe(200);
+  });
+
+  it("rejects bytes that are not UTF-8 with 400 before reserving", async () => {
+    const relay = relayWith();
+    const encoder = new TextEncoder();
+    const bytes = new Uint8Array([...encoder.encode('{"v":1,"cardId":"'), 0xff, ...encoder.encode('"}')]);
+    expect(await statusOf(relay.send(rawRequest(bytes)))).toBe(400);
+    expect(relay.quota.reserve).not.toHaveBeenCalled();
+  });
+
+  it("turns a body that fails to arrive into 400 before reserving, logging nothing", async () => {
+    const relay = relayWith();
+    const broken = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.error(new Error("connection reset by 203.0.113.7"));
+      },
+    });
+    expect(await statusOf(relay.send(rawRequest(broken)))).toBe(400);
+    expect(relay.quota.reserve).not.toHaveBeenCalled();
+    expect(relay.providerCalls).toEqual([]);
+    expect(logs).not.toHaveBeenCalled();
   });
 
   it("answers 404 for a card outside the curated list, before reserving quota", async () => {
@@ -125,6 +182,9 @@ describe("requests", () => {
     const relay = relayWith();
     const elsewhere = deskRequest(REQUEST, { url: "https://second-bell-relay.example.workers.dev/v2/desk" });
     expect(await statusOf(relay.send(elsewhere))).toBe(404);
+    // No proxy strips a prefix, so the app's relay address must be a bare origin.
+    const prefixed = deskRequest(REQUEST, { url: "https://second-bell-relay.example.workers.dev/relay/v1/desk" });
+    expect(await statusOf(relay.send(prefixed))).toBe(404);
 
     const get = await relay.send(deskRequest(undefined, { method: "GET" }));
     expect(get.status).toBe(405);
@@ -160,23 +220,30 @@ describe("provider replies", () => {
     ["an offset of 3 ticks", (id) => JSON.stringify(desk(id, [{ ...BUY_ONE, offsetTicks: 3 }]))],
     ["side hold", (id) => JSON.stringify(desk(id, [{ ...BUY_ONE, side: "hold" }]))],
     ["more than 4 KiB", (id) => JSON.stringify(desk(id)) + " ".repeat(4096)],
+    ["a repeated cardId", (id) => `{"v":1,"cardId":"other-card","cardId":"${id}","intents":[{"side":"buy","lots":1,"offsetTicks":0}]}`],
+    ["lots written as 1.0", (id) => `{"v":1,"cardId":"${id}","intents":[{"side":"buy","lots":1.0,"offsetTicks":0}]}`],
+    ["offsetTicks written as -1e0", (id) => `{"v":1,"cardId":"${id}","intents":[{"side":"buy","lots":1,"offsetTicks":-1e0}]}`],
   ])("answers 502 for a reply with %s and frees the slot", async (_, reply) => {
     const relay = relayWith({ reply: async (id) => reply(id) });
     expect(await statusOf(relay.send(deskRequest(REQUEST)))).toBe(502);
     expect(relay.quota.release).toHaveBeenCalledTimes(1);
   });
 
-  it("answers 502 when the provider fails, without retrying", async () => {
-    const relay = relayWith({
-      reply: async () => {
-        throw new Error("Bedrock answered 500");
-      },
-    });
+  it("answers 502 when the provider answers unusably, without retrying, and frees the slot", async () => {
+    const relay = relayWith({ env: { MAX_IN_FLIGHT: "1" }, reply: throwing(new UnusableAnswer("status", 500)) });
     expect(await statusOf(relay.send(deskRequest(REQUEST)))).toBe(502);
     expect(relay.providerCalls).toHaveLength(1);
+    expect(relay.quota.release).toHaveBeenCalledTimes(1);
   });
 
-  it("answers 504 at the deadline, aborts the call and frees its slot", async () => {
+  it("keeps the slot after an unexplained failure, since the provider may still be working", async () => {
+    const relay = relayWith({ env: { MAX_IN_FLIGHT: "1" }, reply: throwing(new TypeError("network connection lost")) });
+    expect(await statusOf(relay.send(deskRequest(REQUEST)))).toBe(502);
+    expect(relay.quota.release).not.toHaveBeenCalled();
+    expect(await statusOf(relay.send(deskRequest(REQUEST)))).toBe(429);
+  });
+
+  it("answers 504 at the deadline, aborts the call and keeps its slot until the lease expires", async () => {
     let firstSignal: AbortSignal | undefined;
     const relay = relayWith({
       env: { MAX_IN_FLIGHT: "1" },
@@ -190,6 +257,10 @@ describe("provider replies", () => {
 
     expect(await statusOf(relay.send(deskRequest(REQUEST)))).toBe(504);
     expect(firstSignal?.aborted).toBe(true);
+    expect(relay.quota.release).not.toHaveBeenCalled();
+    expect(await statusOf(relay.send(deskRequest(REQUEST)))).toBe(429);
+
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + LEASE_MS);
     expect(await statusOf(relay.send(deskRequest(REQUEST)))).toBe(200);
   });
 });
@@ -249,9 +320,37 @@ describe("quota", () => {
     }));
     expect(response.status).toBe(503);
     expect(generate).not.toHaveBeenCalled();
+    expect(logs.mock.calls).toEqual([["quota_unavailable"]]);
 
     const misconfigured = relayWith({ env: { GLOBAL_LIMIT: "0" } });
     expect(await statusOf(misconfigured.send(deskRequest(REQUEST)))).toBe(503);
     expect(misconfigured.providerCalls).toEqual([]);
+  });
+
+  it("never refunds the allowance for a call that failed or timed out", async () => {
+    let calls = 0;
+    const relay = relayWith({
+      env: { GLOBAL_LIMIT: "2", MAX_IN_FLIGHT: "4" },
+      timeoutMs: 25,
+      reply: () => (++calls === 1 ? new Promise<string>(() => {}) : Promise.reject(new UnusableAnswer("status", 500))),
+    });
+    expect(await statusOf(relay.send(deskRequest(REQUEST, { ip: "198.51.100.1" })))).toBe(504);
+    expect(await statusOf(relay.send(deskRequest(REQUEST, { ip: "198.51.100.2" })))).toBe(502);
+
+    expect(await statusOf(relay.send(deskRequest(REQUEST, { ip: "198.51.100.3" })))).toBe(429);
+    expect(relay.providerCalls).toHaveLength(2);
+  });
+});
+
+describe("logs", () => {
+  it.each<[string, Reply, string]>([
+    ["an exception that quotes a reply", throwing(new SyntaxError(`Unexpected token in {"v":1,"lots":"x"} from 203.0.113.7`)), "provider_unreachable"],
+    ["an error status", throwing(new UnusableAnswer("status", 403)), "provider_status 403"],
+    ["an unreadable reply", throwing(new UnusableAnswer("unreadable")), "provider_unreadable"],
+    ["a reply that is not a desk", async () => "I would buy two lots.", "desk_rejected"],
+  ])("record only a fixed code for %s", async (_, reply, line) => {
+    const relay = relayWith({ reply });
+    await relay.send(deskRequest(REQUEST));
+    expect(logs.mock.calls).toEqual([[line]]);
   });
 });

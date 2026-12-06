@@ -25,14 +25,17 @@ class RelayClientTest {
     }
 
     @Test
-    fun `error statuses become failures without reaching the decoder`() = runBlocking {
+    fun `only a rate limit or a timeout names its reason and every other status reads as unavailable`() = runBlocking {
+        // A 502 is a provider failure or a rejected desk and a 503 is Live switched off or no quota ledger.
         val failures = mapOf(
-            400 to LiveFailure.RELAY_ERROR,
-            404 to LiveFailure.RELAY_ERROR,
+            204 to LiveFailure.UNAVAILABLE,
+            302 to LiveFailure.UNAVAILABLE,
+            400 to LiveFailure.UNAVAILABLE,
+            404 to LiveFailure.UNAVAILABLE,
             429 to LiveFailure.RATE_LIMITED,
-            500 to LiveFailure.RELAY_ERROR,
-            502 to LiveFailure.INVALID_REPLY,
-            503 to LiveFailure.SWITCHED_OFF,
+            500 to LiveFailure.UNAVAILABLE,
+            502 to LiveFailure.UNAVAILABLE,
+            503 to LiveFailure.UNAVAILABLE,
             504 to LiveFailure.TIMED_OUT,
         )
         for ((status, failure) in failures) {

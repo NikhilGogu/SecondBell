@@ -1,5 +1,6 @@
 package phd.nikhil.secondbell.news.ui
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.awaitCancellation
@@ -34,7 +35,9 @@ import phd.nikhil.secondbell.news.client.MAX_REPLY_BYTES
 import phd.nikhil.secondbell.news.client.RelayClient
 import phd.nikhil.secondbell.news.client.RelayResponse
 import java.io.IOException
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 /** Runs the news desk against a scripted relay on the test's own scope, so each reply lands when the test says. */
 class NewsDeskStateTest {
@@ -69,10 +72,50 @@ class NewsDeskStateTest {
         desk.chooseCard(HARBOUR)
 
         desk.askLive()
+        desk.togglePicker()
 
         assertFalse(desk.liveAvailable)
+        assertFalse(desk.showsLiveRow)
         assertEquals(LiveRequest.None, desk.live)
         assertEquals(recorded(HARBOUR), session.runs.news)
+    }
+
+    @Test
+    fun `choosing a card or a lesson closes the card list`() = runBlocking {
+        val desk = deskState(transport = null)
+        desk.togglePicker()
+        assertTrue(desk.pickerOpen)
+
+        desk.chooseCard(HARBOUR)
+        assertFalse(desk.pickerOpen)
+        assertEquals(recorded(HARBOUR), session.runs.news)
+
+        desk.togglePicker()
+        desk.chooseCard(HARBOUR)
+        assertFalse("the card already on show closes the list too", desk.pickerOpen)
+
+        desk.togglePicker()
+        desk.chooseLesson(Lesson.NobodyComesBack)
+        assertFalse(desk.pickerOpen)
+    }
+
+    @Test
+    fun `with the card list closed only a Live request that needs a tap stays in view`() = runBlocking {
+        val reply = CompletableDeferred<RelayResponse>()
+        val desk = deskState(FakeTransport { reply.await() })
+        desk.chooseCard(HARBOUR)
+        assertFalse(desk.showsLiveRow)
+        desk.togglePicker()
+        assertTrue("the open list offers Live", desk.showsLiveRow)
+
+        desk.askLive()
+        desk.togglePicker()
+        assertTrue("a waiting request stays in view", desk.showsLiveRow)
+
+        reply.complete(RelayResponse(503, ByteArray(0)))
+        awaitRequests()
+        assertEquals(LiveRequest.Failed(HARBOUR, LiveFailure.UNAVAILABLE), desk.live)
+        assertTrue("a failure stays in view", desk.showsLiveRow)
     }
 
     @Test
@@ -135,7 +178,7 @@ class NewsDeskStateTest {
         status = 503
         desk.askLive()
         awaitRequests()
-        assertEquals(LiveRequest.Failed(HARBOUR, LiveFailure.SWITCHED_OFF), desk.live)
+        assertEquals(LiveRequest.Failed(HARBOUR, LiveFailure.UNAVAILABLE), desk.live)
         assertEquals("the earlier Live desk still runs", liveHarbour, session.runs.news)
 
         desk.runRecorded()
@@ -164,6 +207,47 @@ class NewsDeskStateTest {
     }
 
     @Test
+    fun `a Live reply after a wave and a Try again waits for a tap`() = runBlocking {
+        val reply = CompletableDeferred<RelayResponse>()
+        val desk = deskState(FakeTransport { reply.await() })
+        desk.chooseCard(HARBOUR)
+        desk.askLive()
+        yield()
+
+        session.predict(PriceMove.Higher)
+        session.startSellWave()
+        session.restart() // "Try again" returns to predicting on the same books
+        val replayed = session.runs
+        reply.complete(RelayResponse(200, LIVE_HARBOUR_BYTES))
+        awaitRequests()
+
+        assertSame(replayed, session.runs)
+        assertEquals(LessonPhase.Predicting, session.phase)
+        assertEquals(LiveRequest.Held(liveHarbour), desk.live)
+    }
+
+    @Test
+    fun `a late failure from a stopped request leaves the next request waiting`() = runBlocking {
+        var requests = 0
+        val desk = deskState(
+            FakeTransport { if (requests++ == 0) failWhenCancelled() else awaitCancellation() },
+            totalWait = 10.seconds,
+        )
+        desk.chooseCard(HARBOUR)
+        desk.askLive()
+        val stopped = currentCoroutineContext().job.children.single()
+        yield()
+
+        desk.cancelLive()
+        desk.askLive() // the same card on the same books
+        stopped.join()
+
+        assertEquals(LiveRequest.Waiting(HARBOUR), desk.live)
+        assertEquals(recorded(HARBOUR), session.runs.news)
+        desk.cancelLive()
+    }
+
+    @Test
     fun `a card change cancels the request and its late reply changes nothing`() = runBlocking {
         val reply = CompletableDeferred<RelayResponse>()
         val transport = FakeTransport { reply.await() }
@@ -182,20 +266,28 @@ class NewsDeskStateTest {
     }
 
     @Test
-    fun `a reply that arrives after the Stage card switched lessons is dropped`() = runBlocking {
-        val reply = CompletableDeferred<RelayResponse>()
-        val desk = deskState(FakeTransport { reply.await() })
+    fun `a late success after the Stage card switched lessons is dropped`() =
+        assertLateReplyAfterStageSwitchIsDropped { RelayResponse(200, LIVE_HARBOUR_BYTES) }
+
+    @Test
+    fun `a late failure after the Stage card switched lessons is dropped`() =
+        assertLateReplyAfterStageSwitchIsDropped { throw IOException("connection reset") }
+
+    private fun assertLateReplyAfterStageSwitchIsDropped(reply: suspend () -> RelayResponse) = runBlocking {
+        val replied = CompletableDeferred<Unit>()
+        val desk = deskState(FakeTransport { replied.await(); reply() })
         desk.chooseCard(HARBOUR)
         desk.askLive()
         yield()
 
         // The Stage card's lesson picker talks to the session directly, not through the news desk.
         session.chooseLesson(Lesson.NobodyComesBack)
-        reply.complete(RelayResponse(200, LIVE_HARBOUR_BYTES))
+        val switched = session.runs
+        replied.complete(Unit)
         awaitRequests()
 
+        assertSame(switched, session.runs)
         assertNull(session.runs.news)
-        assertEquals(Lesson.NobodyComesBack, session.runs.lesson)
         assertEquals(LiveRequest.None, desk.live)
     }
 
@@ -213,16 +305,25 @@ class NewsDeskStateTest {
         assertEquals(LiveRequest.Failed(HARBOUR, expected), desk.live)
     }
 
-    private fun CoroutineScope.deskState(transport: DeskTransport?) = NewsDeskState(
-        session = session,
-        newsDesk = newsDesk,
-        relay = transport?.let { RelayClient(it, newsDesk::decodeDesk, totalWait = 100.milliseconds) },
-        scope = this,
-    )
+    private fun CoroutineScope.deskState(transport: DeskTransport?, totalWait: Duration = 100.milliseconds) =
+        NewsDeskState(
+            session = session,
+            newsDesk = newsDesk,
+            relay = transport?.let { RelayClient(it, newsDesk::decodeDesk, totalWait) },
+            scope = this,
+        )
 
     private fun recorded(card: NewsCard) =
         NewsRun(card, DeskSource.RECORDED, newsDesk.ordersFor(newsDesk.recorded(card.id)))
 
     /** Lets every request the desk launched on the test's scope finish. */
     private suspend fun awaitRequests() = currentCoroutineContext().job.children.toList().joinAll()
+
+    /** Like the real transport, whose cancelled request fails as the socket closes under its read. */
+    private suspend fun failWhenCancelled(): Nothing =
+        try {
+            awaitCancellation()
+        } catch (e: CancellationException) {
+            throw IOException("Socket closed", e)
+        }
 }

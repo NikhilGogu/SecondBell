@@ -14,6 +14,7 @@ import kotlinx.coroutines.launch
 import phd.nikhil.secondbell.BuildConfig
 import phd.nikhil.secondbell.content.Lesson
 import phd.nikhil.secondbell.content.LessonPhase
+import phd.nikhil.secondbell.content.LessonRuns
 import phd.nikhil.secondbell.content.LessonSession
 import phd.nikhil.secondbell.content.NewsRun
 import phd.nikhil.secondbell.news.DeskSource
@@ -38,9 +39,16 @@ sealed interface LiveRequest {
 }
 
 /**
- * The news desk behind the Home card picker. Choosing a card runs its recorded desk at once, with no
- * network; Live is a separate request that each tap sends once. A reply counts only while the books
- * still run what they ran when it was asked for, lands at once only before a wave starts and otherwise
+ * One Live request as it was sent: its [number], the books it was asked against and how many sell
+ * waves had started by then.
+ */
+private class LiveAsk(val number: Int, val runs: LessonRuns, val wavesStarted: Int)
+
+/**
+ * The news desk behind the Home card's News control. Choosing a card runs its recorded desk at once,
+ * with no network, and closes the card list; Live is a separate request that each tap sends once. A
+ * reply counts only for the newest request while the books still run what they ran when it was sent.
+ * It lands at once only if the learner is predicting and no wave has started since, and otherwise
  * waits for the learner's tap.
  */
 @Stable
@@ -58,19 +66,39 @@ class NewsDeskState(
     /** The news card both books run, or null during an original lesson. */
     val currentRun: NewsRun? get() = session.runs.news
 
+    /** Whether the card list and the chosen card's story are open below the News control. */
+    var pickerOpen by mutableStateOf(false)
+        private set
+
     /** The Live request for the card on show. One left over from a card no longer on show reads as none. */
     val live: LiveRequest get() = request.takeIf { it.forCard == currentRun?.card } ?: LiveRequest.None
+
+    /** The Live row shows with the card list, and while closed only for a request that needs a tap. */
+    val showsLiveRow: Boolean
+        get() = liveAvailable && currentRun != null && (pickerOpen || live != LiveRequest.None)
 
     private var request by mutableStateOf<LiveRequest>(LiveRequest.None)
     private var requestJob: Job? = null
 
+    /** The newest request's number. Every drop moves it on, so a reply to an older request writes nothing. */
+    private var requestNumber = 0
+
+    fun togglePicker() {
+        pickerOpen = !pickerOpen
+    }
+
     fun chooseLesson(lesson: Lesson) {
+        pickerOpen = false
         dropRequest()
         session.chooseLesson(lesson)
     }
 
-    /** Runs [card]'s recorded desk at once. Choosing the card whose recorded desk already runs changes nothing. */
+    /**
+     * Runs [card]'s recorded desk at once and closes the card list. Choosing the card whose recorded
+     * desk already runs changes nothing else.
+     */
     fun chooseCard(card: NewsCard) {
+        pickerOpen = false
         val run = currentRun
         if (run?.card == card && run.source == DeskSource.RECORDED) return
         dropRequest()
@@ -90,11 +118,11 @@ class NewsDeskState(
         val card = currentRun?.card ?: return
         if (live is LiveRequest.Waiting) return
         dropRequest()
-        val askedFor = session.runs
+        val ask = LiveAsk(requestNumber, session.runs, session.wavesStarted)
         request = LiveRequest.Waiting(card)
         requestJob = scope.launch {
             val result = relay.requestDesk(card.id)
-            request = if (session.runs === askedFor) settle(card, result) else LiveRequest.None
+            if (isCurrent(ask)) request = settle(card, result, ask)
         }
     }
 
@@ -107,11 +135,13 @@ class NewsDeskState(
         session.installDesk(held.run)
     }
 
-    private fun settle(card: NewsCard, result: LiveResult): LiveRequest = when (result) {
+    private fun isCurrent(ask: LiveAsk) = ask.number == requestNumber && ask.runs === session.runs
+
+    private fun settle(card: NewsCard, result: LiveResult, ask: LiveAsk): LiveRequest = when (result) {
         is LiveResult.Failed -> LiveRequest.Failed(card, result.failure)
         is LiveResult.Answered -> {
             val run = NewsRun(card, DeskSource.LIVE, newsDesk.ordersFor(result.desk))
-            if (session.phase == LessonPhase.Predicting) {
+            if (stillPredictingSince(ask)) {
                 session.installDesk(run)
                 LiveRequest.None
             } else {
@@ -120,7 +150,12 @@ class NewsDeskState(
         }
     }
 
+    /** A "Try again" returns to predicting without undoing a wave, so the wave count settles it. */
+    private fun stillPredictingSince(ask: LiveAsk) =
+        session.phase == LessonPhase.Predicting && session.wavesStarted == ask.wavesStarted
+
     private fun dropRequest() {
+        requestNumber++
         requestJob?.cancel()
         requestJob = null
         request = LiveRequest.None
@@ -146,7 +181,7 @@ fun rememberNewsDeskState(session: LessonSession): NewsDeskState {
     }
 }
 
-/** Live exists only in a build given the entrant's approved relay address; without one no network code runs. */
+/** Live exists only in a build given the entrant's approved relay origin; without one no network code runs. */
 private fun relayFor(newsDesk: NewsDesk): RelayClient? =
-    BuildConfig.RELAY_BASE_URL.takeIf { it.isNotEmpty() }
+    BuildConfig.RELAY_ORIGIN.takeIf { it.isNotEmpty() }
         ?.let { RelayClient(HttpsDeskTransport(it), newsDesk::decodeDesk) }

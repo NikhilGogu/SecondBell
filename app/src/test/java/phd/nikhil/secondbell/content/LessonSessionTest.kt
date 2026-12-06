@@ -297,6 +297,18 @@ class LessonSessionTest {
         assertNull("nothing is left for Home to play", session.playbackGenerationFor(LessonSurface.HOME_VOLUME))
     }
 
+    @Test
+    fun `only a sell wave that starts is counted and a retry keeps the count`() {
+        session.startSellWave()
+        assertEquals("no prediction, no wave", 0, session.wavesStarted)
+
+        startSellWave()
+        session.restart()
+
+        assertEquals(1, session.wavesStarted)
+        assertEquals(LessonPhase.Predicting, session.phase)
+    }
+
     private fun startSellWave() {
         session.predict(PriceMove.Higher)
         session.startSellWave()

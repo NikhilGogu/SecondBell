@@ -3,6 +3,7 @@ package phd.nikhil.secondbell.news.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -21,41 +22,57 @@ private const val LIVE_AGAIN =
     "This desk came from Live. Ask again for another, or tap the card for its recorded desk."
 
 /**
- * The Home volume's news desk: one button per card, where choosing a card runs its recorded desk at
- * once, the chosen card's story and, in a build with a relay, the Live request for that card.
+ * The Home card's one News control. It reads chosen while a news card runs, like the lesson buttons
+ * beside it, and opens or closes the [NewsDeskPanel].
+ */
+@Composable
+fun NewsToggle(state: NewsDeskState, modifier: Modifier = Modifier) {
+    ChoiceButton(
+        label = "News",
+        chosen = state.currentRun != null,
+        onChoose = state::togglePicker,
+        modifier = modifier,
+        actionName = if (state.pickerOpen) "Hide the news cards" else "Show the news cards",
+    )
+}
+
+/**
+ * What the News control opens: every card with its whole headline, where choosing one runs its
+ * recorded desk at once, the chosen card's story and, in a build with a relay, the Live request for
+ * that card. Closed, it shows only a Live request that needs the learner's tap.
  */
 @Composable
 fun NewsDeskPanel(state: NewsDeskState, modifier: Modifier = Modifier) {
-    val run = state.currentRun
+    if (!state.pickerOpen && !state.showsLiveRow) return
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        CardPicker(cards = state.cards, chosen = run?.card, onChoose = state::chooseCard)
-        if (run != null) {
-            Body(run.card.context)
-            if (state.liveAvailable) LiveRequestRow(state = state, source = run.source)
+        if (state.pickerOpen) {
+            val run = state.currentRun
+            CardList(cards = state.cards, chosen = run?.card, onChoose = state::chooseCard)
+            if (run != null) Body(run.card.context)
         }
+        if (state.showsLiveRow) LiveRequestRow(state)
     }
 }
 
 @Composable
-private fun CardPicker(cards: List<NewsCard>, chosen: NewsCard?, onChoose: (NewsCard) -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Body("News")
+private fun CardList(cards: List<NewsCard>, chosen: NewsCard?, onChoose: (NewsCard) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         cards.forEach { card ->
             ChoiceButton(
                 label = card.headline,
                 chosen = card == chosen,
                 onChoose = { onChoose(card) },
-                modifier = Modifier.weight(1f, fill = false),
+                modifier = Modifier.fillMaxWidth(),
             )
         }
     }
 }
 
 @Composable
-private fun LiveRequestRow(state: NewsDeskState, source: DeskSource) {
+private fun LiveRequestRow(state: NewsDeskState) {
     when (val live = state.live) {
         LiveRequest.None -> LiveNote(
-            text = if (source == DeskSource.LIVE) LIVE_AGAIN else LIVE_OFFER,
+            text = if (state.currentRun?.source == DeskSource.LIVE) LIVE_AGAIN else LIVE_OFFER,
             actionLabel = "Ask Live",
             onAction = state::askLive,
         )
@@ -85,11 +102,11 @@ private fun LiveNote(text: String, actionLabel: String, onAction: () -> Unit) {
     }
 }
 
-private fun LiveFailure.explanation(): String = when (this) {
-    LiveFailure.TIMED_OUT -> "The Live desk took too long to answer."
-    LiveFailure.RATE_LIMITED -> "The Live desk is busy. Try again in a minute."
-    LiveFailure.SWITCHED_OFF -> "Live is switched off on the relay."
-    LiveFailure.UNREACHABLE -> "The relay could not be reached."
-    LiveFailure.INVALID_REPLY -> "The Live reply was not a valid desk for this card, so it was not used."
-    LiveFailure.RELAY_ERROR -> "The relay could not answer this request."
+/** Says that Live is unavailable, with a reason only where the client knows it, and promises no time to retry. */
+internal fun LiveFailure.explanation(): String = when (this) {
+    LiveFailure.UNAVAILABLE -> "Live is unavailable."
+    LiveFailure.TIMED_OUT -> "Live is unavailable: the relay took too long to answer."
+    LiveFailure.RATE_LIMITED -> "Live is unavailable: the relay has reached its request limit."
+    LiveFailure.UNREACHABLE -> "Live is unavailable: the relay could not be reached."
+    LiveFailure.INVALID_REPLY -> "Live is unavailable: its reply was not a valid desk for this card, so it was not used."
 }

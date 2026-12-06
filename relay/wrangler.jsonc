@@ -3,6 +3,8 @@
   "name": "second-bell-relay",
   "main": "src/index.ts",
   "compatibility_date": "2025-10-01",
+  // Lets the Bedrock call use redirect: "error", so signed headers never follow a redirect elsewhere.
+  "compatibility_flags": ["fetch_redirect_error"],
   "workers_dev": true,
   // Preview URLs could keep an older Live version reachable after a shutdown deploy.
   "preview_urls": false,

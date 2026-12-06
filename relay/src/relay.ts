@@ -1,11 +1,24 @@
+import { readBoundedText } from "./body";
 import { CARDS } from "./cards";
 import { MAX_REQUEST_BYTES, parseDeskRequest, validateDesk, type Desk } from "./desk";
 import { sha256Hex } from "./hash";
-import type { DeskProvider } from "./provider";
+import { UnusableAnswer, type AnswerProblem, type DeskProvider } from "./provider";
 import type { Reservation } from "./quota";
 
+/** The only route. The relay answers at the root of its origin; no proxy strips a path prefix for it. */
 const DESK_PATH = "/v1/desk";
 const NO_STORE = { "Cache-Control": "no-store" };
+/** JSON's media type, optionally declaring UTF-8, the only encoding JSON allows. */
+const JSON_MEDIA_TYPE = /^application\/json\s*(;\s*charset\s*=\s*"?utf-8"?\s*)?$/i;
+
+/** Everything the relay ever logs: fixed codes, never text from a request, a reply or an exception. */
+type LogEvent =
+  | "live_settings_unusable"
+  | "quota_unavailable"
+  | "provider_timeout"
+  | "provider_unreachable"
+  | `provider_${AnswerProblem}`
+  | "desk_rejected";
 
 /** The quota ledger as the Worker reaches it: one atomic reservation before each provider call. */
 export interface QuotaGate {
@@ -18,6 +31,12 @@ export interface LiveRelay {
   provider: DeskProvider;
   quota: QuotaGate;
   timeoutMs: number;
+}
+
+/** The answer to one provider call, and whether the provider is known to have finished it. */
+interface Attempt {
+  response: Response;
+  finished: boolean;
 }
 
 /**
@@ -39,41 +58,32 @@ export async function handleDeskRequest(request: Request, openLive: () => LiveRe
   const reservation = await reserveOrStayClosed(live.quota, await clientKey(request));
   if (!reservation) return refusal(503, "quota_unavailable");
   if (!reservation.granted) return refusal(429, "rate_limited");
-  try {
-    return await deskFromProvider(live, cardId);
-  } finally {
-    await releaseLease(live.quota, reservation.leaseId);
-  }
+  const attempt = await attemptDesk(live, cardId);
+  // After a timeout or an unexplained failure the provider may still be working, so the slot stays
+  // taken until the lease expires. That limits relay attempts; it does not prove the provider stopped.
+  if (attempt.finished) await releaseLease(live.quota, reservation.leaseId);
+  return attempt.response;
 }
 
 function openOrStayClosed(openLive: () => LiveRelay | undefined): LiveRelay | undefined {
   try {
     return openLive();
-  } catch (error) {
-    console.error("Live settings unusable, staying closed:", errorMessage(error));
+  } catch {
+    logEvent("live_settings_unusable");
     return undefined;
   }
 }
 
+/**
+ * The card ID from a strict `{"v":1,"cardId":"<id>"}` JSON body; undefined for anything else,
+ * including a body that fails to arrive.
+ */
 async function readCardId(request: Request): Promise<string | undefined> {
-  const body = await readCapped(request, MAX_REQUEST_BYTES);
-  if (body === undefined) return undefined;
-  const parsed = parseDeskRequest(body);
+  if (!JSON_MEDIA_TYPE.test(request.headers.get("Content-Type") ?? "")) return undefined;
+  const text = await readBoundedText(request, MAX_REQUEST_BYTES);
+  if (text === undefined) return undefined;
+  const parsed = parseDeskRequest(text);
   return parsed.ok ? parsed.value : undefined;
-}
-
-/** Reads the body up to maxBytes; undefined when the client sends more. */
-async function readCapped(request: Request, maxBytes: number): Promise<string | undefined> {
-  if (Number(request.headers.get("Content-Length")) > maxBytes) return undefined;
-  if (!request.body) return "";
-  const bytes = new Uint8Array(maxBytes);
-  let length = 0;
-  for await (const chunk of request.body) {
-    if (length + chunk.byteLength > maxBytes) return undefined;
-    bytes.set(chunk, length);
-    length += chunk.byteLength;
-  }
-  return new TextDecoder().decode(bytes.subarray(0, length));
 }
 
 /** A pseudonymous key per client address, so the ledger never stores the address itself. */
@@ -84,8 +94,8 @@ function clientKey(request: Request): Promise<string> {
 async function reserveOrStayClosed(quota: QuotaGate, client: string): Promise<Reservation | undefined> {
   try {
     return await quota.reserve(client);
-  } catch (error) {
-    console.error("Quota ledger unavailable, staying closed:", errorMessage(error));
+  } catch {
+    logEvent("quota_unavailable");
     return undefined;
   }
 }
@@ -98,21 +108,33 @@ async function releaseLease(quota: QuotaGate, leaseId: string): Promise<void> {
   }
 }
 
-async function deskFromProvider(live: LiveRelay, cardId: string): Promise<Response> {
+async function attemptDesk(live: LiveRelay, cardId: string): Promise<Attempt> {
   let reply: string;
   try {
     reply = await withDeadline(live.timeoutMs, (signal) => live.provider.generate(cardId, signal));
   } catch (error) {
-    if (error instanceof DeadlineExceeded) return refusal(504, "provider_timeout");
-    console.error("Provider failed:", errorMessage(error));
-    return refusal(502, "provider_failed");
+    return failedAttempt(error);
   }
   const desk = validateDesk(cardId, reply);
   if (!desk.ok) {
-    console.error("Provider reply rejected:", desk.reason);
-    return refusal(502, "invalid_reply");
+    logEvent("desk_rejected");
+    return { response: refusal(502, "invalid_reply"), finished: true };
   }
-  return deskResponse(desk.value);
+  return { response: deskResponse(desk.value), finished: true };
+}
+
+/** Only an answer from the provider proves its call is over; a timeout or any other failure does not. */
+function failedAttempt(error: unknown): Attempt {
+  if (error instanceof DeadlineExceeded) {
+    logEvent("provider_timeout");
+    return { response: refusal(504, "provider_timeout"), finished: false };
+  }
+  if (error instanceof UnusableAnswer) {
+    logEvent(`provider_${error.problem}`, error.status);
+    return { response: refusal(502, "provider_failed"), finished: true };
+  }
+  logEvent("provider_unreachable");
+  return { response: refusal(502, "provider_failed"), finished: false };
 }
 
 class DeadlineExceeded extends Error {}
@@ -132,8 +154,13 @@ async function withDeadline<T>(ms: number, task: (signal: AbortSignal) => Promis
   }
 }
 
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : "unknown error";
+/** Logs a fixed event code, with the provider's status when it is a valid HTTP status number. */
+function logEvent(event: LogEvent, status?: number): void {
+  console.error(status !== undefined && isHttpStatus(status) ? `${event} ${status}` : event);
+}
+
+function isHttpStatus(value: number): boolean {
+  return Number.isInteger(value) && value >= 100 && value <= 599;
 }
 
 function deskResponse(desk: Desk): Response {
