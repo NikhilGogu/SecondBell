@@ -24,6 +24,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -269,26 +270,51 @@ private fun TicketCard(order: OrderIntent, selected: Boolean, enabled: Boolean, 
                 contentDescription = inspectLabel(order)
                 stateDescription = if (selected) "Selected" else "Not selected"
             }
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .padding(horizontal = TicketPaddingX, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        // The rail spans the whole canvas, so the tickets cannot widen; their text grows into the 66 dp inside.
-        // Measured on a 2160 px emulator capture, "at market" at 13 sp took about 51 dp, so about 63 dp at 16 sp.
-        // Fixed line heights keep the four lines (24 + 3 x 19 sp, three 2 dp gaps) inside the 92 dp of height.
+        // The rail spans the whole canvas, so tickets cannot widen. The emulator's 6.3.1 cold run of 15 Dec showed
+        // that a size picked by estimate can wrap: "at market" broke after "at" and the word was lost. So no line
+        // may wrap, and the three short lines shrink in steps from 16 sp until they fit, measured with the real font.
+        val (trader, size, limit, time) = ticketLines(order)
         Text(
-            text = order.trader,
+            text = trader,
             color = ink,
             fontSize = 20.sp,
             lineHeight = 24.sp,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
+            softWrap = false,
         )
-        Text(text = "${order.side.verb} ${order.qty}", color = ink, fontSize = 16.sp, lineHeight = 19.sp, maxLines = 1)
-        val limit = order.limit?.let { "at ${formatPrice(it)}" } ?: "at market"
-        Text(text = limit, color = ink, fontSize = 16.sp, lineHeight = 19.sp, maxLines = 1)
-        Text(text = formatSeconds(order.atMs), color = ink, fontSize = 16.sp, lineHeight = 19.sp, maxLines = 1)
+        for (line in listOf(size, limit, time)) {
+            Text(
+                text = line,
+                color = ink,
+                autoSize = TicketLineSize,
+                lineHeight = 19.sp,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
     }
 }
+
+/** The ticket text's side padding, so its lines have [TicketWidth] less twice this to fit in. */
+internal val TicketPaddingX = 8.dp
+
+/** The largest size each short ticket line may take, and the smallest it may shrink to. */
+internal const val TICKET_LINE_MAX_SP = 16f
+internal const val TICKET_LINE_MIN_SP = 11f
+private val TicketLineSize =
+    TextAutoSize.StepBased(minFontSize = TICKET_LINE_MIN_SP.sp, maxFontSize = TICKET_LINE_MAX_SP.sp, stepSize = 0.5.sp)
+
+/** A ticket's four lines: the trader, the side and size, the limit, and when the order is sent. */
+internal fun ticketLines(order: OrderIntent): List<String> = listOf(
+    order.trader,
+    "${order.side.verb} ${order.qty}",
+    order.limit?.let { "at ${formatPrice(it)}" } ?: "at market",
+    formatSeconds(order.atMs),
+)
 
 /** Names the waiting shelf and totals what waits on it, so its blocks never read as resting depth. */
 @Composable

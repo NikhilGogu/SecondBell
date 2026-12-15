@@ -124,7 +124,9 @@ private fun HomeLesson(
 /** Home while the Stage holds the lesson: where the lesson went and how it comes back, with nothing to press. */
 @Composable
 private fun LessonOnStageNotice() {
-    Box(modifier = Modifier.fillMaxSize().padding(12.dp), contentAlignment = Alignment.Center) {
+    // At the top of the window: in the bedroom the lesson stands in front of Home, and a centred card showed
+    // between the two books and covered the ends of their header lines.
+    Box(modifier = Modifier.fillMaxSize().padding(12.dp), contentAlignment = Alignment.TopCenter) {
         Column(
             modifier = Modifier
                 .widthIn(max = 560.dp)
