@@ -5,13 +5,13 @@ calls, so you can test with airplane mode on.
 
 ## What you need
 
-- The official PICO Emulator with one PICO AVD, running. I tested with PICO Emulator 6.3.0. With the PICO
+- The official PICO Emulator with one PICO AVD, running. I tested with PICO Emulator 6.3.0 and 6.3.1. With the PICO
   CLI: `pico-cli emulator start --avd <your AVD>`.
 - `adb` from the Android SDK platform-tools (`pico-cli doctor --fix` installs them).
-- The APK: [PENDING: release link]. File `SecondBell-[PENDING: commit]-debug.apk`, the `app-debug.apk` built
-  from commit `[PENDING: commit]`: [PENDING: size] bytes, SHA-256 `[PENDING: SHA-256]`. To check it, run
-  `sha256sum SecondBell-[PENDING: commit]-debug.apk` (on macOS `shasum -a 256 <file>`, in PowerShell
-  `Get-FileHash .\SecondBell-[PENDING: commit]-debug.apk -Algorithm SHA256`).
+- The APK: [PENDING: release link]. File `SecondBell-f7-1ca3fe5-debug.apk`, the `app-debug.apk` built
+  from commit `1ca3fe5`: 35,338,499 bytes, SHA-256 `418d4c79718c856fb24ee2b7126e48c2febb2ab7b7967cd53d9be834d6541974`. To check it, run
+  `sha256sum SecondBell-f7-1ca3fe5-debug.apk` (on macOS `shasum -a 256 <file>`, in PowerShell
+  `Get-FileHash .\SecondBell-f7-1ca3fe5-debug.apk -Algorithm SHA256`).
 
 ## Install and launch
 
@@ -19,7 +19,7 @@ calls, so you can test with airplane mode on.
 2. Optional: choose the room before launching. `pico-cli emulator config set background bedroom_day` has no
    free table, so the lesson stands in front of you. `livingroom_day` has a coffee table, so the lesson goes
    onto it.
-3. Install: `adb install -g SecondBell-[PENDING: commit]-debug.apk`. Expect `Success`. The `-g` grants access
+3. Install: `adb install -g SecondBell-f7-1ca3fe5-debug.apk`. Expect `Success`. The `-g` grants access
    to spatial data, which the table search needs. Without it the app asks; if you refuse, the lesson stands in
    front of you.
 4. Open SecondBell from the app library, or run
@@ -75,7 +75,7 @@ To remove the app: `adb uninstall phd.nikhil.secondbell`.
 ## Build from source (optional)
 
 ```
-git clone <repository URL> SecondBell && cd SecondBell && git checkout [PENDING: commit]
+git clone <repository URL> SecondBell && cd SecondBell && git checkout 1ca3fe5
 gradlew.bat assembleDebug        # ./gradlew assembleDebug on macOS or Linux
 ```
 
