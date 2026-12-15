@@ -13,10 +13,10 @@ Emulator 6.3.0.
 | Installable APK (GitHub release) | [PENDING: release link] |
 | Devpost project | [PENDING: Devpost link] |
 
-The APK built from commit `0425f10` is `SecondBell-0425f10-debug.apk`: 35,007,776 bytes, SHA-256
-`a2e7a9cfd7dfaebeea40d7ddb4b9e6d7e528ee3695083bf1661bd49f79638da5`, package `phd.nikhil.secondbell`, version
-1.0, debug-signed with the certificate `C=US, O=Android, CN=Android Debug`. The emulator's app library lists
-it as SecondBell.
+The release APK is `SecondBell-[PENDING: commit]-debug.apk`, built from commit `[PENDING: commit]`:
+[PENDING: size] bytes, SHA-256 `[PENDING: SHA-256]`, package `phd.nikhil.secondbell`, version 1.0,
+debug-signed with the certificate `C=US, O=Android, CN=Android Debug`. The emulator's app library lists it as
+SecondBell.
 
 ## What it does
 
@@ -89,15 +89,16 @@ approvals needed to deploy it and to open it. I have not deployed the relay or m
 ## Install and test
 
 Judges: follow [docs/submission/judge-testing.md](docs/submission/judge-testing.md). In short: start the PICO
-emulator, run `adb install -g SecondBell-0425f10-debug.apk` (expect `Success`), open SecondBell from the app
-library and play the Varden Air lesson in its seven steps, from Home to Try again. No account, key or network
-is needed, so you can test with airplane mode on.
+emulator, run `adb install -g SecondBell-[PENDING: commit]-debug.apk` (expect `Success`), open SecondBell from
+the app library and play the Varden Air lesson in its seven steps, from Home to Try again. No account, key or
+network is needed, so you can test with airplane mode on.
 
 ## Build from source
 
 Prerequisites:
 
-- JDK 21. I built with JDK 21.0.13, installed by `pico-cli doctor --fix`.
+- JDK 21. I built with JDK 21.0.13 on Windows, installed by `pico-cli doctor --fix`, and with Temurin
+  21.0.13.1 on Linux.
 - Android SDK with platform 35 (`compileSdk`, `targetSdk` and `minSdk` are 35). Gradle finds it through
   `ANDROID_HOME` or `sdk.dir` in `local.properties`, which Git ignores.
 - Network access on the first build, to download Gradle 8.13, Android Gradle Plugin 8.13.2, Kotlin 2.1.20 and
@@ -107,23 +108,25 @@ Prerequisites:
   `emulator create`, `emulator start`).
 
 ```bash
-./gradlew testDebugUnitTest   # 205 tests in 26 test classes
+./gradlew testDebugUnitTest   # 211 tests in 27 test classes
 ./gradlew assembleDebug       # writes app/build/outputs/apk/debug/app-debug.apk
 ```
 
 On Windows run `gradlew.bat` with the same tasks. Both tasks together took 3 min 2 s on my laptop. Do not
 pass `-PsecondBellRelayUrl`: without it the build has no Live control and makes no network calls. The release
-APK was built from commit `0425f10`. A build on another machine is signed with that machine's debug key, so
-its SHA-256 differs from the release APK's even at that commit.
+APK was built from commit `[PENDING: commit]`. A build on another machine is signed with that machine's debug
+key, so its SHA-256 differs from the release APK's even at that commit. Everything else matches: a Linux build
+of an earlier commit, `0425f10`, was identical to the Windows build outside the APK signing block.
 
 The relay and the project skills have their own tests:
 
 ```bash
-cd relay && npm ci && npm test   # 118 Vitest tests; npm run typecheck for the TypeScript check
+cd relay && npm ci && npm test   # 123 Vitest tests; npm run typecheck for the TypeScript check
 for folder in skills/*/scripts; do python3 -m unittest discover -s "$folder"; done   # 29 tests
 ```
 
-The skill scripts use only the Python 3.10 standard library. I ran them with Python 3.14.5 (9, 13 and 7 tests).
+The skill scripts use only the Python 3.10 standard library. I ran them with Python 3.14.5 and 3.12.3 (9, 13
+and 7 tests).
 
 ## Repository layout
 
