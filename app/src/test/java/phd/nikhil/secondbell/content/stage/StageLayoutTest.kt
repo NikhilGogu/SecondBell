@@ -7,6 +7,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.PI
+import kotlin.math.atan
 
 private const val EPSILON = 1e-5f
 
@@ -94,5 +95,15 @@ class StageLayoutTest {
         val seated = PlacementPose(StagePoint(0f, 1f, 0f), yawRadians = 0f)
         val ahead = PlacementPose(StagePoint(0f, 0.9f, -1.5f), yawRadians = 0f)
         assertEquals("Table found. The lesson stands on it, just ahead.", tableCue(seated, ahead))
+    }
+
+    @Test
+    fun `the table cue shows its text more than twice as large as the card and stays inside the view`() {
+        val cueMetresPerDp = CUE_WIDTH_M / CueLayoutWidth.value
+        val cardMetresPerDp = CARD_WIDTH_M / ControlCardLayoutWidth.value
+        assertTrue(cueMetresPerDp > 2 * cardMetresPerDp)
+        // Ahead of the viewer at the search card's distance, the cue spans less than 40 degrees.
+        val spanDegrees = Math.toDegrees(2 * atan(CUE_WIDTH_M / 2.0 / SEARCH_CARD_DISTANCE_M))
+        assertTrue(spanDegrees < 40.0)
     }
 }

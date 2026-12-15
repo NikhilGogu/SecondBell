@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.pico.spatial.core.container.SpatialViewContent
 import com.pico.spatial.core.ecs.Entity
@@ -106,7 +107,7 @@ private const val CONTROL_CARD_ID = "StageControlCard"
 private const val TABLE_CUE_ID = "StageTableCue"
 
 /** The card is laid out as wide as Home's controls, so they wrap the same way on both surfaces... */
-private val ControlCardLayoutWidth = 900.dp
+internal val ControlCardLayoutWidth = 900.dp
 
 /**
  * ...and shown this wide: beside a lesson floating in front of the viewer, the card's far edge then stays about
@@ -122,6 +123,13 @@ internal const val CARD_LIFT_M = 0.02f
 
 /** ...and, on a table, turned this far (35 degrees) towards the viewer standing over it. */
 internal const val TABLE_CARD_TURN_RADIANS = 0.61f
+
+/**
+ * The table cue stands alone ahead of the viewer, clear of the lesson, so it can be large: laid out this wide and
+ * shown at [CUE_WIDTH_M], its text is more than twice the size of the card's.
+ */
+internal val CueLayoutWidth = 600.dp
+internal const val CUE_WIDTH_M = 0.5f
 
 /** While the search runs, its card floats this far ahead of the viewer and this far below the eyes. */
 internal const val SEARCH_CARD_DISTANCE_M = 0.9f
@@ -290,16 +298,21 @@ private fun TableCue(tableRig: PlacementPose?, origin: PlacementPose?, viewer: V
     }
     val cue = if (tableRig != null && origin != null && !lessonSeen) tableCue(origin, tableRig) else null
     val currentCue by rememberUpdatedState(cue)
-    StagePanel(TABLE_CUE_ID, pose = origin?.takeIf { cue != null }?.let(::cardAhead), scale = cardScale()) {
-        currentCue?.let { text -> PlacementNote(text, Modifier.width(ControlCardLayoutWidth)) }
+    val cuePose = origin?.takeIf { cue != null }?.let(::cardAhead)
+    StagePanel(TABLE_CUE_ID, pose = cuePose, scale = panelScale(CUE_WIDTH_M, CueLayoutWidth)) {
+        currentCue?.let { text -> PlacementNote(text, Modifier.width(CueLayoutWidth)) }
     }
 }
 
 /** The scale that shows a panel laid out [ControlCardLayoutWidth] wide at [CARD_WIDTH_M]. */
 @Composable
-private fun cardScale(): Float {
+private fun cardScale(): Float = panelScale(CARD_WIDTH_M, ControlCardLayoutWidth)
+
+/** The scale that shows a panel laid out [layoutWidth] wide at [widthM] metres. */
+@Composable
+private fun panelScale(widthM: Float, layoutWidth: Dp): Float {
     val metersPerDp = LocalPhysicalLengthConverter.current.dpToLength(1.dp, LengthUnit.Meters)
-    return CARD_WIDTH_M / (ControlCardLayoutWidth.value * metersPerDp)
+    return widthM / (layoutWidth.value * metersPerDp)
 }
 
 @Composable

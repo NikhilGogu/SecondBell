@@ -285,7 +285,9 @@ private fun ResultStep(verdict: Verdict?, onShowReceipt: () -> Unit, onRetry: ()
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             LessonActionButton(label = "Show receipt", onClick = onShowReceipt)
             LessonActionButton(label = "Try again", onClick = onRetry)
-            Body(text = "Or pinch any ticket to see its receipt.", modifier = Modifier.weight(1f))
+            // The button keeps its name for assistive technology; the line beside it says a receipt is on its way.
+            val opening = LocalReceiptWindow.current?.isOpeningNow() ?: false
+            Body(text = receiptHint(opening), modifier = Modifier.weight(1f))
         }
     }
 }
@@ -359,6 +361,10 @@ internal fun Body(text: String, modifier: Modifier = Modifier) {
         lineHeight = 26.sp,
     )
 }
+
+/** The line beside Show receipt: how to see a receipt, or that a requested one is opening. */
+internal fun receiptHint(opening: Boolean): String =
+    if (opening) "Opening the receipt window..." else "Or pinch any ticket to see its receipt."
 
 private fun Verdict.headline(): String = when (actual) {
     PriceMove.Higher -> "With the pause, S6 sold for a higher price."

@@ -11,6 +11,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import phd.nikhil.secondbell.content.stage.LessonSurface
 
@@ -44,6 +47,37 @@ class ReceiptWindowTest {
         window.onStopped()
         pinch(orderId = 3)
         assertEquals(2, navigator.openedWindows.size)
+    }
+
+    @Test
+    fun `the receipt counts as opening from the request until its window starts`() {
+        assertFalse(window.isOpening())
+        pinch(orderId = 6)
+        assertTrue(window.isOpening())
+        nowMs += 9_000
+        assertTrue(window.isOpening())
+
+        window.onStarted()
+        assertFalse(window.isOpening())
+        assertNull(window.openingTimeLeftMs())
+    }
+
+    @Test
+    fun `a request that never starts stops counting as opening when it times out`() {
+        pinch(orderId = 6)
+        nowMs += RECEIPT_OPEN_TIMEOUT_MS - 1
+        assertTrue(window.isOpening())
+        assertEquals(1L, window.openingTimeLeftMs())
+
+        nowMs += 1
+        assertFalse(window.isOpening())
+        assertEquals(0L, window.openingTimeLeftMs())
+    }
+
+    @Test
+    fun `the card line beside Show receipt says when a receipt is opening`() {
+        assertEquals("Or pinch any ticket to see its receipt.", receiptHint(opening = false))
+        assertEquals("Opening the receipt window...", receiptHint(opening = true))
     }
 
     @Test

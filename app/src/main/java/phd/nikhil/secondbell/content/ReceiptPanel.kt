@@ -11,6 +11,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleStartEffect
@@ -22,6 +29,7 @@ import phd.nikhil.secondbell.market.OrderIntent
 import phd.nikhil.secondbell.market.Receipt
 import phd.nikhil.secondbell.market.Rule
 import phd.nikhil.secondbell.market.Side
+import kotlinx.coroutines.delay
 import java.util.Locale
 
 /** ID of the planar receipt window declared in mainApp. */
@@ -52,7 +60,15 @@ class ReceiptWindow(private val uptimeMs: () -> Long = SystemClock::uptimeMillis
         data object Visible : State
     }
 
-    private var state: State = State.Closed
+    // Compose state, so a card that says the receipt is on its way changes as soon as the window starts.
+    private var state: State by mutableStateOf(State.Closed)
+
+    /** True from an open request until the window starts, stops or the request times out. */
+    fun isOpening(): Boolean = openingTimeLeftMs()?.let { it > 0 } ?: false
+
+    /** How long a pending open request has left before it counts as failed, or null when none is pending. */
+    internal fun openingTimeLeftMs(): Long? =
+        (state as? State.Opening)?.let { (it.requestedAtMs + RECEIPT_OPEN_TIMEOUT_MS - uptimeMs()).coerceAtLeast(0) }
 
     /** Opens the receipt window unless it is visible or a recent request is still opening it. */
     fun show(navigator: SpatialNavigator) {
@@ -83,6 +99,26 @@ class ReceiptWindow(private val uptimeMs: () -> Long = SystemClock::uptimeMillis
         is State.Opening -> uptimeMs() - current.requestedAtMs >= RECEIPT_OPEN_TIMEOUT_MS
         State.Visible -> false
     }
+}
+
+/** The app's one receipt window, for cards that say a requested receipt is still opening. */
+val LocalReceiptWindow = staticCompositionLocalOf<ReceiptWindow?> { null }
+
+/**
+ * Whether [ReceiptWindow.isOpening], read so the caller recomposes when the window starts and again when a
+ * request that never started times out. A cold open took about 9 s on the emulator, so the card says so at once.
+ */
+@Composable
+fun ReceiptWindow.isOpeningNow(): Boolean {
+    var checks by remember { mutableIntStateOf(0) }
+    val opening = checks >= 0 && isOpening()
+    LaunchedEffect(opening, checks) {
+        // Nothing to wait for once the request has started, stopped or already timed out.
+        val left = openingTimeLeftMs()?.takeIf { it > 0 } ?: return@LaunchedEffect
+        delay(left + 1)
+        checks++
+    }
+    return opening
 }
 
 /** The selected order's receipts from both exchanges, or a neutral prompt until the sell wave ends. */
