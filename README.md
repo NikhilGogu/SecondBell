@@ -10,8 +10,7 @@ Emulator 6.3.0 and, for the release build, 6.3.1.
 | Link | Address |
 |---|---|
 | Video (YouTube, public) | [PENDING: video link] |
-| Installable APK (GitHub release) | [PENDING: release link] |
-| Devpost project | [PENDING: Devpost link] |
+| Installable APK (GitHub release) | https://github.com/NikhilGogu/SecondBell/releases/tag/v1.0 |
 
 The release APK is `SecondBell-f7-1ca3fe5-debug.apk`, built from commit `1ca3fe5`: 35,338,499 bytes, SHA-256
 `418d4c79718c856fb24ee2b7126e48c2febb2ab7b7967cd53d9be834d6541974`, package `phd.nikhil.secondbell`, version 1.0,
