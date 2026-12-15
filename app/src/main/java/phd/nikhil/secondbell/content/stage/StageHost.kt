@@ -30,8 +30,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.pico.spatial.core.container.SpatialViewContent
 import com.pico.spatial.core.ecs.Entity
 import com.pico.spatial.core.ecs.TransformComponent
@@ -342,11 +344,16 @@ private fun ControlCard(
     }
 }
 
+/** Where the lesson stands, as large as the card's emphasised lines: the note and the cue must read at a glance. */
 @Composable
 private fun PlacementNote(text: String, modifier: Modifier = Modifier) {
     Text(
         text = text,
-        style = PicoTheme.typography.bodyLarge,
+        style = PicoTheme.typography.bodyLarge.copy(
+            fontSize = 22.sp,
+            lineHeight = 28.sp,
+            fontWeight = FontWeight.SemiBold,
+        ),
         modifier = modifier
             .fillMaxWidth()
             .backgroundMaterial()
