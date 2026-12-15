@@ -251,7 +251,8 @@ private fun PredictionStep(guess: PriceMove?, onPredict: (PriceMove) -> Unit, on
                     actionName = "Predict ${move.label.lowercase()}",
                 )
             }
-            Spacer(Modifier.weight(1f))
+            // The next step, in the room the row already has, so the card grows no taller.
+            Body(text = predictionHint(guess), modifier = Modifier.weight(1f))
             LessonActionButton(
                 label = "Start the sell wave",
                 onClick = onStart,
@@ -361,6 +362,10 @@ internal fun Body(text: String, modifier: Modifier = Modifier) {
         lineHeight = 26.sp,
     )
 }
+
+/** The next step while predicting: choose first, then start the wave. */
+internal fun predictionHint(guess: PriceMove?): String =
+    if (guess == null) "Pick a prediction first." else "Then start the sell wave."
 
 /** The line beside Show receipt: how to see a receipt, or that a requested one is opening. */
 internal fun receiptHint(opening: Boolean): String =
