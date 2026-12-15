@@ -8,10 +8,10 @@ calls, so you can test with airplane mode on.
 - The official PICO Emulator with one PICO AVD, running. I tested with PICO Emulator 6.3.0. With the PICO
   CLI: `pico-cli emulator start --avd <your AVD>`.
 - `adb` from the Android SDK platform-tools (`pico-cli doctor --fix` installs them).
-- The APK: [PENDING: release link]. File `SecondBell-0425f10-debug.apk`, the `app-debug.apk` built from
-  commit `0425f10`: 35,007,776 bytes, SHA-256 `a2e7a9cfd7dfaebeea40d7ddb4b9e6d7e528ee3695083bf1661bd49f79638da5`.
-  To check it, run `sha256sum SecondBell-0425f10-debug.apk` (on macOS `shasum -a 256 <file>`, in PowerShell
-  `Get-FileHash .\SecondBell-0425f10-debug.apk -Algorithm SHA256`).
+- The APK: [PENDING: release link]. File `SecondBell-[PENDING: commit]-debug.apk`, the `app-debug.apk` built
+  from commit `[PENDING: commit]`: [PENDING: size] bytes, SHA-256 `[PENDING: SHA-256]`. To check it, run
+  `sha256sum SecondBell-[PENDING: commit]-debug.apk` (on macOS `shasum -a 256 <file>`, in PowerShell
+  `Get-FileHash .\SecondBell-[PENDING: commit]-debug.apk -Algorithm SHA256`).
 
 ## Install and launch
 
@@ -19,9 +19,9 @@ calls, so you can test with airplane mode on.
 2. Optional: choose the room before launching. `pico-cli emulator config set background bedroom_day` has no
    free table, so the lesson stands in front of you. `livingroom_day` has a coffee table, so the lesson goes
    onto it.
-3. Install: `adb install -g SecondBell-0425f10-debug.apk`. Expect `Success`. The `-g` grants access to spatial
-   data, which the table search needs. Without it the app asks; if you refuse, the lesson stands in front of
-   you.
+3. Install: `adb install -g SecondBell-[PENDING: commit]-debug.apk`. Expect `Success`. The `-g` grants access
+   to spatial data, which the table search needs. Without it the app asks; if you refuse, the lesson stands in
+   front of you.
 4. Open SecondBell from the app library, or run
    `adb shell monkey -p phd.nikhil.secondbell -c android.intent.category.LAUNCHER 1`.
 
@@ -74,11 +74,12 @@ To remove the app: `adb uninstall phd.nikhil.secondbell`.
 ## Build from source (optional)
 
 ```
-git clone <repository URL> SecondBell && cd SecondBell && git checkout 0425f10
+git clone <repository URL> SecondBell && cd SecondBell && git checkout [PENDING: commit]
 gradlew.bat assembleDebug        # ./gradlew assembleDebug on macOS or Linux
 ```
 
 It needs JDK 21 and the Android SDK (`ANDROID_HOME`, or `sdk.dir` in `local.properties`). The APK is
 `app/build/outputs/apk/debug/app-debug.apk`. Do not pass `-PsecondBellRelayUrl`: without it the build has no
-Live control and makes no network calls. Unit tests: `gradlew.bat testDebugUnitTest` (205 tests). A build on
-another machine is signed with that machine's debug key, so its SHA-256 differs from the release APK's.
+Live control and makes no network calls. Unit tests: `gradlew.bat testDebugUnitTest` (211 tests). A build on
+another machine is signed with that machine's debug key, so its SHA-256 differs from the release APK's; the
+rest of the file is the same.
