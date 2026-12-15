@@ -53,7 +53,8 @@ Notes on the steps:
   the lesson is placed again. To switch rooms, close the app (`adb shell am force-stop phd.nikhil.secondbell`),
   set the room and launch again.
 - Step 6: the first time the Receipts window opens, it can take several seconds to appear (8.5 s in one of my
-  runs). Every ticket can be inspected the same way, from "Inspect S1" to "Inspect Bid8".
+  runs); meanwhile the card says "Opening the receipt window...". Every ticket can be inspected the same way,
+  from "Inspect S1" to "Inspect Bid8".
 
 ## More to try (optional)
 
@@ -80,6 +81,6 @@ gradlew.bat assembleDebug        # ./gradlew assembleDebug on macOS or Linux
 
 It needs JDK 21 and the Android SDK (`ANDROID_HOME`, or `sdk.dir` in `local.properties`). The APK is
 `app/build/outputs/apk/debug/app-debug.apk`. Do not pass `-PsecondBellRelayUrl`: without it the build has no
-Live control and makes no network calls. Unit tests: `gradlew.bat testDebugUnitTest` (211 tests). A build on
+Live control and makes no network calls. Unit tests: `gradlew.bat testDebugUnitTest` (217 tests). A build on
 another machine is signed with that machine's debug key, so its SHA-256 differs from the release APK's; the
 rest of the file is the same.
