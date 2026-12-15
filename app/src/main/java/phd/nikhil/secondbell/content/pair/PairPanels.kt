@@ -193,24 +193,26 @@ private fun LadderRow(side: Side, level: DepthLevel?, orders: Map<Int, OrderInte
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (level != null) {
+            // As large as the columns allow. Measured on a 2160 px emulator capture, "100.00" at 15 sp took
+            // about 47 of its 52 dp and "2000" about 31 of its 40 dp, so 16 sp still fits; the tag keeps the rest.
             Text(
                 text = side.verb,
                 color = side.color,
-                fontSize = 13.sp,
+                fontSize = 14.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.width(32.dp),
             )
             Text(
                 text = formatPrice(level.price),
                 color = Color.White,
-                fontSize = 15.sp,
+                fontSize = 16.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.width(52.dp),
             )
             Text(
                 text = "${level.qty}",
                 color = SubtleText,
-                fontSize = 15.sp,
+                fontSize = 16.sp,
                 modifier = Modifier.width(40.dp),
             )
             val taggedId = selectedId.takeIf { it in level.orderIds }
@@ -267,14 +269,24 @@ private fun TicketCard(order: OrderIntent, selected: Boolean, enabled: Boolean, 
                 contentDescription = inspectLabel(order)
                 stateDescription = if (selected) "Selected" else "Not selected"
             }
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        Text(text = order.trader, color = ink, fontSize = 19.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-        Text(text = "${order.side.verb} ${order.qty}", color = ink, fontSize = 14.sp, maxLines = 1)
+        // The rail spans the whole canvas, so the tickets cannot widen; their text grows into the 66 dp inside.
+        // Measured on a 2160 px emulator capture, "at market" at 13 sp took about 51 dp, so about 63 dp at 16 sp.
+        // Fixed line heights keep the four lines (24 + 3 x 19 sp, three 2 dp gaps) inside the 92 dp of height.
+        Text(
+            text = order.trader,
+            color = ink,
+            fontSize = 20.sp,
+            lineHeight = 24.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+        )
+        Text(text = "${order.side.verb} ${order.qty}", color = ink, fontSize = 16.sp, lineHeight = 19.sp, maxLines = 1)
         val limit = order.limit?.let { "at ${formatPrice(it)}" } ?: "at market"
-        Text(text = limit, color = ink, fontSize = 13.sp, maxLines = 1)
-        Text(text = formatSeconds(order.atMs), color = ink, fontSize = 13.sp, maxLines = 1)
+        Text(text = limit, color = ink, fontSize = 16.sp, lineHeight = 19.sp, maxLines = 1)
+        Text(text = formatSeconds(order.atMs), color = ink, fontSize = 16.sp, lineHeight = 19.sp, maxLines = 1)
     }
 }
 
