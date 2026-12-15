@@ -22,6 +22,7 @@ import kotlinx.coroutines.launch
 import phd.nikhil.secondbell.content.HomeVolume
 import phd.nikhil.secondbell.content.LessonSession
 import phd.nikhil.secondbell.content.LocalLessonSession
+import phd.nikhil.secondbell.content.LocalReceiptWindow
 import phd.nikhil.secondbell.content.RECEIPTS_WINDOW_ID
 import phd.nikhil.secondbell.content.ReceiptPanel
 import phd.nikhil.secondbell.content.ReceiptWindow
@@ -40,7 +41,7 @@ fun mainApp(scope: SpatialAppScope) =
         DefaultWindowContainer {
             val navigator = LocalSpatialNavigator.current
             val coroutineScope = rememberCoroutineScope()
-            LessonTheme(session) {
+            LessonTheme(session, receiptWindow) {
                 HomeVolume(
                     onShowReceipt = { receiptWindow.show(navigator) },
                     onEnterStage = { coroutineScope.launch { stageEntry.enter { navigator.openExchangeStage() } } },
@@ -50,7 +51,7 @@ fun mainApp(scope: SpatialAppScope) =
         Stage(EXCHANGE_STAGE_ID) {
             val navigator = LocalSpatialNavigator.current
             stageEntry.TrackOpen()
-            LessonTheme(session) { StageHost(onShowReceipt = { receiptWindow.show(navigator) }) }
+            LessonTheme(session, receiptWindow) { StageHost(onShowReceipt = { receiptWindow.show(navigator) }) }
         }
         WindowContainer(
             id = RECEIPTS_WINDOW_ID,
@@ -60,7 +61,7 @@ fun mainApp(scope: SpatialAppScope) =
             placement = { besideVolume() },
         ) {
             receiptWindow.TrackVisibility()
-            LessonTheme(session) { ReceiptPanel() }
+            LessonTheme(session, receiptWindow) { ReceiptPanel() }
         }
     }
 
@@ -83,8 +84,8 @@ private fun PlacementContext.besideVolume(): Placement {
 }
 
 @Composable
-private fun LessonTheme(session: LessonSession, content: @Composable () -> Unit) {
-    CompositionLocalProvider(LocalLessonSession provides session) {
+private fun LessonTheme(session: LessonSession, receiptWindow: ReceiptWindow, content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalLessonSession provides session, LocalReceiptWindow provides receiptWindow) {
         PicoTheme { content() }
     }
 }
