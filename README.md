@@ -108,7 +108,7 @@ Prerequisites:
   `emulator create`, `emulator start`).
 
 ```bash
-./gradlew testDebugUnitTest   # 217 tests in 28 test classes
+./gradlew testDebugUnitTest   # 222 tests in 29 test classes
 ./gradlew assembleDebug       # writes app/build/outputs/apk/debug/app-debug.apk
 ```
 
