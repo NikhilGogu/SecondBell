@@ -5,7 +5,7 @@ Spatial SDK 6.3.4. Two miniature exchanges stand side by side and receive the sa
 matches every order on arrival. Pause and reopen halts for 5.0 s when a trade would print more than 3% away
 from the $100.00 reference price, then reopens with one auction. Before each sell wave I predict whether the
 pause gets the sixth seller, S6, a higher, the same or a lower price. I tested it on the official PICO
-Emulator 6.3.0.
+Emulator 6.3.0 and, for the release build, 6.3.1.
 
 | Link | Address |
 |---|---|
@@ -13,8 +13,8 @@ Emulator 6.3.0.
 | Installable APK (GitHub release) | [PENDING: release link] |
 | Devpost project | [PENDING: Devpost link] |
 
-The release APK is `SecondBell-[PENDING: commit]-debug.apk`, built from commit `[PENDING: commit]`:
-[PENDING: size] bytes, SHA-256 `[PENDING: SHA-256]`, package `phd.nikhil.secondbell`, version 1.0,
+The release APK is `SecondBell-f7-1ca3fe5-debug.apk`, built from commit `1ca3fe5`: 35,338,499 bytes, SHA-256
+`418d4c79718c856fb24ee2b7126e48c2febb2ab7b7967cd53d9be834d6541974`, package `phd.nikhil.secondbell`, version 1.0,
 debug-signed with the certificate `C=US, O=Android, CN=Android Debug`. The emulator's app library lists it as
 SecondBell.
 
@@ -89,7 +89,7 @@ approvals needed to deploy it and to open it. I have not deployed the relay or m
 ## Install and test
 
 Judges: follow [docs/submission/judge-testing.md](docs/submission/judge-testing.md). In short: start the PICO
-emulator, run `adb install -g SecondBell-[PENDING: commit]-debug.apk` (expect `Success`), open SecondBell from
+emulator, run `adb install -g SecondBell-f7-1ca3fe5-debug.apk` (expect `Success`), open SecondBell from
 the app library and play the Varden Air lesson in its seven steps, from Home to Try again. No account, key or
 network is needed, so you can test with airplane mode on.
 
@@ -104,7 +104,7 @@ Prerequisites:
 - Network access on the first build, to download Gradle 8.13, Android Gradle Plugin 8.13.2, Kotlin 2.1.20 and
   the PICO Spatial SDK 6.3.4 artifacts. The SDK comes from the Volcengine Maven repository
   (`https://artifact.bytedance.com/repository/Volcengine`, set in `settings.gradle.kts`).
-- PICO Emulator 6.3.0 to run it. I installed it with PICO CLI 1.0.0 (`pico-cli emulator install`,
+- PICO Emulator 6.3.0 or 6.3.1 to run it. I installed it with PICO CLI 1.0.0 (`pico-cli emulator install`,
   `emulator create`, `emulator start`).
 
 ```bash
@@ -114,7 +114,7 @@ Prerequisites:
 
 On Windows run `gradlew.bat` with the same tasks. Both tasks together took 3 min 2 s on my laptop. Do not
 pass `-PsecondBellRelayUrl`: without it the build has no Live control and makes no network calls. The release
-APK was built from commit `[PENDING: commit]`. A build on another machine is signed with that machine's debug
+APK was built from commit `1ca3fe5`. A build on another machine is signed with that machine's debug
 key, so its SHA-256 differs from the release APK's even at that commit. Everything else matches: a Linux build
 of an earlier commit, `0425f10`, was identical to the Windows build outside the APK signing block.
 
