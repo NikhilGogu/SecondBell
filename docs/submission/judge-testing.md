@@ -9,7 +9,7 @@ calls, so you can test with airplane mode on.
   CLI: `pico-cli emulator start --avd <your AVD>`.
 - `adb` from the Android SDK platform-tools (`pico-cli doctor --fix` installs them).
 - The APK: https://github.com/NikhilGogu/SecondBell/releases/tag/v1.0. File `SecondBell-f7-1ca3fe5-debug.apk`, the `app-debug.apk` built
-  from commit `1ca3fe5`: 35,338,499 bytes, SHA-256 `418d4c79718c856fb24ee2b7126e48c2febb2ab7b7967cd53d9be834d6541974`. To check it, run
+  from commit `1b8bc44`: 35,338,499 bytes, SHA-256 `418d4c79718c856fb24ee2b7126e48c2febb2ab7b7967cd53d9be834d6541974`. To check it, run
   `sha256sum SecondBell-f7-1ca3fe5-debug.apk` (on macOS `shasum -a 256 <file>`, in PowerShell
   `Get-FileHash .\SecondBell-f7-1ca3fe5-debug.apk -Algorithm SHA256`).
 
@@ -75,7 +75,7 @@ To remove the app: `adb uninstall phd.nikhil.secondbell`.
 ## Build from source (optional)
 
 ```
-git clone https://github.com/NikhilGogu/SecondBell.git SecondBell && cd SecondBell && git checkout 1ca3fe5
+git clone https://github.com/NikhilGogu/SecondBell.git SecondBell && cd SecondBell && git checkout 1b8bc44
 gradlew.bat assembleDebug        # ./gradlew assembleDebug on macOS or Linux
 ```
 
