@@ -9,10 +9,10 @@ Emulator 6.3.0 and, for the release build, 6.3.1.
 
 | Link | Address |
 |---|---|
-| Video (YouTube, public) | [PENDING: video link] |
+| Video and Devpost project page | https://devpost.com/software/second-bell-p2f7sm |
 | Installable APK (GitHub release) | https://github.com/NikhilGogu/SecondBell/releases/tag/v1.0 |
 
-The release APK is `SecondBell-f7-1ca3fe5-debug.apk`, built from commit `1ca3fe5`: 35,338,499 bytes, SHA-256
+The release APK is `SecondBell-f7-1ca3fe5-debug.apk`, built from commit `27f7aae`: 35,338,499 bytes, SHA-256
 `418d4c79718c856fb24ee2b7126e48c2febb2ab7b7967cd53d9be834d6541974`, package `phd.nikhil.secondbell`, version 1.0,
 debug-signed with the certificate `C=US, O=Android, CN=Android Debug`. The emulator's app library lists it as
 SecondBell.
@@ -113,9 +113,9 @@ Prerequisites:
 
 On Windows run `gradlew.bat` with the same tasks. Both tasks together took 3 min 2 s on my laptop. Do not
 pass `-PsecondBellRelayUrl`: without it the build has no Live control and makes no network calls. The release
-APK was built from commit `1ca3fe5`. A build on another machine is signed with that machine's debug
+APK was built from commit `27f7aae`. A build on another machine is signed with that machine's debug
 key, so its SHA-256 differs from the release APK's even at that commit. Everything else matches: a Linux build
-of an earlier commit, `0425f10`, was identical to the Windows build outside the APK signing block.
+of an earlier commit, `6c59a44`, was identical to the Windows build outside the APK signing block.
 
 The relay has its own tests:
 
